@@ -547,6 +547,25 @@ func (s *Store) exportCompanies(ctx context.Context, taskID int64) ([]map[string
 	return out, nil
 }
 
+// importNodePayload returns the payload JSON stored for an imported node. A
+// fact's server-set verification keys name traffic and captures on the
+// exporting server, and factVerified trusts them, so they are dropped rather
+// than carried across: an imported fact stays unverified until it is bound
+// again here.
+func importNodePayload(kind string, payload any) []byte {
+	if m, ok := payload.(map[string]any); ok && kind == KindFact {
+		clean := maps.Clone(m)
+		delete(clean, tools.FactVerifiedTraffic)
+		delete(clean, tools.FactVerifiedEvidence)
+		payload = clean
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return []byte("{}")
+	}
+	return raw
+}
+
 func (s *Store) ImportEngagementData(ctx context.Context, data *tools.EngagementExport) (int64, int64, error) {
 	if data.Version < 1 {
 		return 0, 0, fmt.Errorf("unsupported export version %d", data.Version)
@@ -645,11 +664,22 @@ func (s *Store) ImportEngagementData(ctx context.Context, data *tools.Engagement
 		origin := exportMapString(n, "origin")
 		priority := int(exportMapFloat64(n, "priority"))
 
+		if kind == KindHint && (origin == tools.OriginWebUI || origin == "human") {
+			// A hint carries operator authority only on the server the operator
+			// typed it into, and factVerified reads a web-ui hint as operator
+			// direction. An imported hint is an agent hint, as migration 0012
+			// rewrote the older human ones.
+			origin = tools.OriginAgent
+		}
+		if kind == KindGoal && state == "met" {
+			// A bundle may carry goals its own server proved; those proofs do
+			// not exist here, so the goal arrives unproven.
+			state = "open"
+		}
+
 		payloadRaw := []byte("{}")
 		if p, ok := n["payload"]; ok {
-			if raw, err := json.Marshal(p); err == nil {
-				payloadRaw = raw
-			}
+			payloadRaw = importNodePayload(kind, p)
 		}
 
 		var newID int64
@@ -741,6 +771,12 @@ func (s *Store) ImportEngagementData(ctx context.Context, data *tools.Engagement
 		newFrom := nodeIDMap[oldFrom]
 		newTo := nodeIDMap[oldTo]
 		if newFrom == 0 || newTo == 0 {
+			continue
+		}
+		if rel == RelProves {
+			// Proof edges are not imported: the imported evidence behind them
+			// is unverified on this server, so carrying the edge over would let
+			// a bundle mark its own goals met.
 			continue
 		}
 		if _, err := tx.ExecContext(ctx,
