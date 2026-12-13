@@ -327,6 +327,7 @@ export default function Findings() {
           <option value="">All statuses</option>
           <option value="confirmed">Confirmed</option>
           <option value="pending">Pending</option>
+          <option value="lead">Lead</option>
           <option value="dismissed">Dismissed</option>
         </Select>
 

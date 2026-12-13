@@ -70,6 +70,11 @@ func (s *Store) AddFinding(ctx context.Context, f tools.FindingInput) (findingID
 		}
 	}
 
+	status := f.Status
+	if status == "" {
+		status = FindingStatusPending
+	}
+
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO findings (task_id, vulnclass, name, severity, summary, evidence, worker, asset_ids, status, report,
 		                      method, path, parameter, operation, fingerprint)
@@ -78,7 +83,7 @@ func (s *Store) AddFinding(ctx context.Context, f tools.FindingInput) (findingID
 		DO NOTHING
 		RETURNING id`,
 		nullID(f.TaskID), f.VulnClass, f.Name, f.Severity, f.Summary,
-		f.Evidence, f.Worker, assetIDs, FindingStatusPending,
+		f.Evidence, f.Worker, assetIDs, status,
 		f.Location.Method, f.Location.Path, f.Location.Parameter, f.Location.Operation, f.Fingerprint,
 	).Scan(&findingID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -97,6 +102,11 @@ func (s *Store) AddFinding(ctx context.Context, f tools.FindingInput) (findingID
 	}
 	if f.Location != (tools.FindingLocation{}) {
 		fields["location"] = f.Location
+	}
+	if status == FindingStatusLead {
+		// prove_goal reads this off the node: a lead is an unverified import,
+		// not proof.
+		fields["status"] = FindingStatusLead
 	}
 	payload, _ := json.Marshal(fields)
 	if err = tx.QueryRowContext(ctx, `

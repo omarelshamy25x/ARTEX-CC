@@ -43,6 +43,10 @@ const (
 	FindingStatusIgnored       = "ignored"
 	FindingStatusDuplicate     = "duplicate"
 	FindingStatusRiskAccepted  = "risk_accepted"
+	// FindingStatusLead marks a finding a scanner import created. Nobody has
+	// reproduced it, so prove_goal will not take it as proof of a goal until
+	// recorded traffic backs it.
+	FindingStatusLead = "lead"
 )
 
 // Finding severity values.

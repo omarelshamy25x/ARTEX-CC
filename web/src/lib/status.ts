@@ -53,6 +53,7 @@ const severity: Record<string, StatusMeta> = {
 };
 
 const finding: Record<string, StatusMeta> = {
+  lead: { label: "Lead", tone: "amber" },
   pending: { label: "Pending", tone: "amber" },
   in_progress: { label: "In progress", tone: "blue" },
   confirmed: { label: "Confirmed", tone: "red" },

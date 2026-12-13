@@ -837,6 +837,16 @@ func (s *Store) ImportEngagementData(ctx context.Context, data *tools.Engagement
 			Parameter: exportMapString(f, "parameter"), Operation: exportMapString(f, "operation"),
 		}.Normalized()
 
+		worker := exportMapString(f, "worker")
+		status := exportMapString(f, "status")
+		// A scanner import is a lead wherever it came from: a bundle from an
+		// older server stores it pending and carries no status key on the node,
+		// and importing it as pending would let it prove a goal here.
+		lead := status == FindingStatusLead || strings.HasPrefix(worker, "scanner:")
+		if lead {
+			status = FindingStatusLead
+		}
+
 		var newID int64
 		if err := tx.QueryRowContext(ctx,
 			`INSERT INTO findings(task_id, node_id, vulnclass, name, severity, summary, evidence, worker, asset_ids, status, report, dismissed, dismiss_reason,
@@ -845,15 +855,26 @@ func (s *Store) ImportEngagementData(ctx context.Context, data *tools.Engagement
 			taskID, nullID(newNodeID),
 			exportMapString(f, "vulnclass"), exportMapString(f, "name"),
 			severity, exportMapString(f, "summary"),
-			exportMapString(f, "evidence"), exportMapString(f, "worker"),
-			assetIDsJSON, exportMapString(f, "status"),
+			exportMapString(f, "evidence"), worker,
+			assetIDsJSON, status,
 			dismissed, exportMapString(f, "dismiss_reason"),
 			loc.Method, loc.Path, loc.Parameter, loc.Operation,
 		).Scan(&newID); err != nil {
 			return 0, 0, fmt.Errorf("import finding: %w", err)
 		}
 		if newNodeID > 0 {
-			if _, err := tx.ExecContext(ctx,
+			// prove_goal reads the finding id and the lead marker off the node,
+			// so an imported lead carries both.
+			if lead {
+				if _, err := tx.ExecContext(ctx,
+					`UPDATE exploration_nodes
+					    SET payload = jsonb_set(jsonb_set(payload, '{finding_id}', to_jsonb($1::bigint)), '{status}', to_jsonb($2::text))
+					  WHERE id = $3 AND payload->'finding_id' IS NOT NULL`,
+					newID, FindingStatusLead, newNodeID,
+				); err != nil {
+					return 0, 0, fmt.Errorf("import finding node payload: %w", err)
+				}
+			} else if _, err := tx.ExecContext(ctx,
 				`UPDATE exploration_nodes SET payload = jsonb_set(payload, '{finding_id}', to_jsonb($1::bigint))
 				 WHERE id = $2 AND payload->'finding_id' IS NOT NULL`,
 				newID, newNodeID,

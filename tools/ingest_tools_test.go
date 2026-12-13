@@ -16,6 +16,7 @@ type ingestMockStore struct {
 	addFindErr  error
 	insertCount int
 	facts       []map[string]any
+	findings    []FindingInput
 }
 
 func (m *ingestMockStore) InsertAsset(_ context.Context, _ int64, _ AssetInput) (int64, error) {
@@ -31,7 +32,8 @@ func (m *ingestMockStore) AddFact(_ context.Context, _, _ int64, payload map[str
 	return int64(len(m.facts)), nil
 }
 
-func (m *ingestMockStore) AddFinding(_ context.Context, _ FindingInput) (int64, int64, error) {
+func (m *ingestMockStore) AddFinding(_ context.Context, f FindingInput) (int64, int64, error) {
+	m.findings = append(m.findings, f)
 	return m.addFindID, 0, m.addFindErr
 }
 
@@ -453,5 +455,34 @@ func TestIngestScannerOutputNmapHostStatus(t *testing.T) {
 	if f["ip"] != "10.0.0.3" || f["filtered_ports"] != 1000 || f["source"] != "tool_output" ||
 		f["summary"] != "nmap: host 10.0.0.3 scan inconclusive (0 open ports; 1000 filtered: host-unreach)" {
 		t.Errorf("fact payload = %v", f)
+	}
+}
+
+// TestIngestScannerOutputNucleiStoresLeads: a nuclei match is imported in the
+// lead status, because nobody has reproduced it. prove_goal refuses a lead
+// until recorded traffic backs it.
+func TestIngestScannerOutputNucleiStoresLeads(t *testing.T) {
+	t.Parallel()
+	ms := &ingestMockStore{insertedID: 1, addFindID: 1}
+	reg := NewRegistry()
+	RegisterIngestTools(reg, ms, 1, 1)
+
+	tool, _ := reg.Lookup("ingest_scanner_output")
+	nucleiLine := `{"template-id":"cve-2021-44228","info":{"name":"Log4Shell","severity":"critical","description":"Remote code execution via Log4j"},"type":"http","host":"https://example.com","matched-at":"https://example.com/api","ip":"93.184.216.34"}`
+	r, err := tool.Run(context.Background(), json.RawMessage(fmt.Sprintf(`{
+		"scanner": "nuclei",
+		"output": %q
+	}`, nucleiLine)))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if r.IsError {
+		t.Fatalf("expected success, got error: %s", r.Content)
+	}
+	if len(ms.findings) != 1 {
+		t.Fatalf("findings = %d, want 1", len(ms.findings))
+	}
+	if got := ms.findings[0].Status; got != FindingStatusLead {
+		t.Errorf("finding status = %q, want %q", got, FindingStatusLead)
 	}
 }

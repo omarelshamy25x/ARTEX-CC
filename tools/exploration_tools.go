@@ -671,7 +671,8 @@ func makeProveGoal(store Store, explorationID int64) Tool {
 		Category: CategoryExploration,
 		Description: "Call when you judge that a finding/fact proves a goal met: links the evidence node to the goal node and marks the goal met. " +
 			"A fact counts as evidence only when its confidence is observed and it is verified: bound to the recorded exchange its evidence quotes with bind_fact_traffic or to the captured command output it quotes with bind_fact_evidence, " +
-			"or operator_input whose summary an operator hint from the web UI contains. A finding needs neither. " +
+			"or operator_input whose summary an operator hint from the web UI contains. A finding needs neither, " +
+			"unless it came from scanner output: a lead finding proves nothing until recorded traffic backs it. " +
 			"When evidence (findings or facts) proves a goal met, call this. When all goals are proved, the engagement is complete.",
 		Schema: obj(map[string]any{
 			"goal_id":     intp("goal node id"),
@@ -700,6 +701,16 @@ func makeProveGoal(store Store, explorationID int64) Tool {
 			evidenceNode, err := store.NodeDetail(ctx, ev)
 			if err != nil || evidenceNode == nil || (evidenceNode.Kind != KindFact && evidenceNode.Kind != KindFinding) {
 				return errResult("evidence_id must be a fact/finding node"), nil
+			}
+
+			if lead, findingID := findingLead(evidenceNode); lead {
+				ok, why, err := leadFindingBacked(ctx, store, findingID)
+				if err != nil {
+					return errResult("prove_goal failed: " + err.Error()), nil
+				}
+				if !ok {
+					return errResult(fmt.Sprintf("prove_goal refused: finding %d (node %d) came from scanner output and is still a lead; %s", findingID, ev, why)), nil
+				}
 			}
 
 			if evidenceNode.Kind == KindFact {

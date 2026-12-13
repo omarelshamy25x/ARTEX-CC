@@ -271,7 +271,16 @@ type FindingInput struct {
 	// returns a *DuplicateFindingError instead when a live finding of the
 	// engagement already holds it.
 	Fingerprint string `json:"fingerprint,omitempty"`
+	// Status is the finding's lifecycle status. Empty means pending, which is
+	// what a finding someone reported is. A scanner import passes
+	// FindingStatusLead, which prove_goal will not take as proof until
+	// recorded traffic backs it.
+	Status string `json:"status,omitempty"`
 }
+
+// FindingStatusLead marks a finding a scanner import created, rather than one
+// an agent reported after reproducing it. It matches store.FindingStatusLead.
+const FindingStatusLead = "lead"
 
 // DuplicateFindingError is AddFinding refusing a finding whose fingerprint a
 // live finding of the engagement already holds. Existing is that finding,
