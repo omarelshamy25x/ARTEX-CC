@@ -1,9 +1,11 @@
 package traffic
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -76,8 +78,45 @@ func tlsTarget(t *testing.T, addr string) string {
 	return port
 }
 
+// proxyLeaf returns the leaf the proxy serves for host, connected the way a
+// client reaching an IP literal does: it CONNECTs to host:port and starts TLS
+// with the address as the server name, which Go leaves out of SNI. That missing
+// SNI is what gave the leaf an empty DNS SAN and no IP SAN (#553).
+func proxyLeaf(t *testing.T, proxyAddr, host, port string) *x509.Certificate {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", proxyAddr, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// One deadline covers the CONNECT answer and the handshake, so a proxy that
+	// accepts the connection and then stops talking fails the test instead of
+	// hanging until the test timeout.
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	target := net.JoinHostPort(host, port)
+	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+	res, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		t.Fatalf("read the CONNECT answer for %s: %v", target, err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT %s answered %d, want 200", target, res.StatusCode)
+	}
+	tc := tls.Client(conn, &tls.Config{ServerName: host, InsecureSkipVerify: true})
+	if err := tc.Handshake(); err != nil {
+		t.Fatalf("TLS handshake for %s: %v", target, err)
+	}
+	leaf := tc.ConnectionState().PeerCertificates[0]
+	tc.Close()
+	return leaf
+}
+
 // Clients that trust only the ARTEX CA reach an HTTPS target through the
 // proxy by IP literal, for which a TLS client sends no SNI, as well as by name.
+// The certificate the proxy serves is inspected before the client requests, so
+// a regression shows what the leaf contains instead of only a TLS error.
 func TestProxyInterceptsIPLiteralTargets(t *testing.T) {
 	v4 := tlsTarget(t, "127.0.0.1:0")
 	if v4 == "" {
@@ -110,6 +149,19 @@ func TestProxyInterceptsIPLiteralTargets(t *testing.T) {
 	for _, hostPort := range targets {
 		target := "https://" + hostPort + "/"
 		t.Run(hostPort+"/go", func(t *testing.T) {
+			host, port, err := net.SplitHostPort(hostPort)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ip := net.ParseIP(host); ip != nil {
+				leaf := proxyLeaf(t, tr.Addr(), host, port)
+				if len(leaf.DNSNames) != 0 {
+					t.Errorf("DNS SANs = %q, want none", leaf.DNSNames)
+				}
+				if !slices.EqualFunc(leaf.IPAddresses, []net.IP{ip}, net.IP.Equal) {
+					t.Errorf("IP SANs = %v, want [%v]", leaf.IPAddresses, ip)
+				}
+			}
 			res, err := client.Get(target)
 			if err != nil {
 				t.Fatal(err)
@@ -118,18 +170,6 @@ func TestProxyInterceptsIPLiteralTargets(t *testing.T) {
 			res.Body.Close()
 			if res.StatusCode != http.StatusOK || string(body) != "ok" {
 				t.Fatalf("status %d, body %q", res.StatusCode, body)
-			}
-			host, _, _ := net.SplitHostPort(hostPort)
-			ip := net.ParseIP(host)
-			if ip == nil {
-				return
-			}
-			leaf := res.TLS.PeerCertificates[0]
-			if len(leaf.DNSNames) != 0 {
-				t.Errorf("DNS SANs = %q, want none", leaf.DNSNames)
-			}
-			if !slices.EqualFunc(leaf.IPAddresses, []net.IP{ip}, net.IP.Equal) {
-				t.Errorf("IP SANs = %v, want [%v]", leaf.IPAddresses, ip)
 			}
 		})
 		t.Run(hostPort+"/curl", func(t *testing.T) {
