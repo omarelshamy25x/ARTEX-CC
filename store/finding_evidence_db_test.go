@@ -329,7 +329,7 @@ func TestBindFindingEvidenceRefusesMergedFinding(t *testing.T) {
 	if _, err := h.s.MergeFindings(h.ctx, h.task, primary, []int64{secondary}); err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
-	evidenceID := h.capture(secondary, "id", "reproduced the match")
+	evidenceID := h.capture(0, "id", "reproduced the match")
 
 	r := h.run("bind_finding_evidence", map[string]any{"finding_id": secondary, "evidence_id": evidenceID})
 	if !r.IsError || !strings.Contains(r.Content, fmt.Sprintf("was merged into finding %d", primary)) {

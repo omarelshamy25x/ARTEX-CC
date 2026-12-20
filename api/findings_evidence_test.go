@@ -39,7 +39,7 @@ func TestFindingDetailShowsCaptureBindings_Store(t *testing.T) {
 	}
 
 	captured := fmt.Sprintf("ev-api-capture-%d", findingID)
-	captureID, err := s.StartCommandCapture(ctx, taskID, "id", "reproduced the match over ssh", nil)
+	captureID, err := s.StartCommandCapture(ctx, taskID, "id", "reproduced the match over ssh", []byte{})
 	if err != nil {
 		t.Fatal(err)
 	}
