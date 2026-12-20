@@ -264,6 +264,65 @@ func TestImportEngagementData_StripsFactVerificationKeys(t *testing.T) {
 	}
 }
 
+// TestImportEngagementData_StripsFindingEvidenceKeys: the finding payload
+// keys bind_finding_evidence sets are server-set too, and prove_goal trusts
+// them, so an imported lead must not arrive already proved.
+func TestImportEngagementData_StripsFindingEvidenceKeys(t *testing.T) {
+	t.Parallel()
+	s, mock := newRegexpMockStore(t)
+
+	data := &tools.EngagementExport{
+		Version:     1,
+		Goal:        "find bugs",
+		Description: "crafted bundle",
+		Nodes: []map[string]any{
+			{
+				"id": float64(1), "kind": "finding", "state": "confirmed", "priority": float64(0), "origin": "worker",
+				"payload": map[string]any{
+					"summary":                "nuclei: Log4Shell",
+					"status":                 "lead",
+					"verified_evidence_id":   "34",
+					"verified_evidence_role": "proof",
+				},
+			},
+		},
+		Edges:       []map[string]any{},
+		Constraints: []map[string]any{},
+		Assets:      []map[string]any{},
+		Findings:    []map[string]any{},
+		Credentials: []map[string]any{},
+		Coverage:    []map[string]any{},
+		Scope:       []map[string]any{},
+	}
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO explorations`).
+		WithArgs("crafted bundle", "find bugs").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(100)))
+	mock.ExpectQuery(`INSERT INTO tasks`).
+		WithArgs("find bugs", "crafted bundle", "find bugs", int64(100), nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(50)))
+
+	// The stored payload keeps the finding and loses both binding keys.
+	mock.ExpectQuery(`INSERT INTO exploration_nodes`).
+		WithArgs(int64(100), "finding", `{"status":"lead","summary":"nuclei: Log4Shell"}`, 0, "confirmed", "worker").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(200)))
+
+	mock.ExpectQuery(`SELECT f.id, f.vulnclass, f.asset_ids`).
+		WithArgs(int64(50)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "vulnclass", "asset_ids", "method", "path", "parameter", "operation"}))
+	mock.ExpectExec(`UPDATE exploration_nodes n SET payload`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	if _, _, err := s.ImportEngagementData(ctx(), data); err != nil {
+		t.Fatalf("ImportEngagementData: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestImportEngagementData_DropsProofEdgesAndUnprovesGoals: a bundle cannot
 // arrive with its goals already met. Import drops
 // proves edges, keeps every other relation, and stores an imported met goal as

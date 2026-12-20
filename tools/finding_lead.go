@@ -28,10 +28,16 @@ func payloadID(v any) int64 {
 }
 
 // leadFindingBacked reports whether a lead finding has recorded evidence behind
-// it: at least one traffic binding whose role is proof or verification. A
-// baseline or supporting binding does not count, since neither claims the
-// exchange shows the issue.
-func leadFindingBacked(ctx context.Context, store Store, findingID int64) (bool, string, error) {
+// it: a capture bound to it with role proof or verification, or at least one
+// traffic binding with one of those roles. A baseline or supporting binding
+// does not count, since neither claims the exchange shows the issue.
+func leadFindingBacked(ctx context.Context, store Store, node *Node, findingID int64) (bool, string, error) {
+	if id, _ := node.Payload[FindingEvidenceKey].(string); id != "" {
+		role, _ := node.Payload[FindingEvidenceRoleKey].(string)
+		if findingEvidenceRoles[strings.ToLower(strings.TrimSpace(role))] {
+			return true, "", nil
+		}
+	}
 	if findingID <= 0 {
 		return false, "the node does not name the finding it stands for", nil
 	}
@@ -46,7 +52,7 @@ func leadFindingBacked(ctx context.Context, store Store, findingID int64) (bool,
 		}
 	}
 	if len(bindings) == 0 {
-		return false, "no traffic is bound to it; reproduce the match through the recording proxy and bind that exchange with bind_finding_traffic using role proof or verification, or dismiss_finding it as a false positive", nil
+		return false, "no traffic is bound to it; reproduce the match through the recording proxy and bind that exchange with bind_finding_traffic using role proof or verification, or bind the captured output of the reproduction with bind_finding_evidence, or dismiss_finding it as a false positive", nil
 	}
-	return false, "the traffic bound to it is only baseline or supporting; bind the exchange that demonstrates the issue with bind_finding_traffic using role proof or verification, or dismiss_finding it as a false positive", nil
+	return false, "the traffic bound to it is only baseline or supporting; bind the exchange that demonstrates the issue with bind_finding_traffic using role proof or verification, or bind the captured output of the reproduction with bind_finding_evidence, or dismiss_finding it as a false positive", nil
 }

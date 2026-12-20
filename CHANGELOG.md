@@ -5,6 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `bind_finding_evidence` binds the output of a `capture_command_output` run to a finding, with role `proof` or `verification`, so a session without the recording proxy can back a finding. A lead finding from scanner output proves a goal once such a binding exists, the way a `bind_finding_traffic` proof or verification binding does. The tool records that the output was captured and bound to the finding, not that the output shows the issue, and an imported finding arrives without the binding.
+
 ### Security
 - Scanner-imported findings no longer prove goals on their own (#700). `ingest_scanner_output` turned every nuclei match of severity low or above into a finding, and `prove_goal` took any finding as evidence, so an agent could mark a goal met on a bare template match, including the version-banner and 401/403 false positives. A finding a scanner import creates is now stored in a `lead` status, on the finding and on the graph node, and `prove_goal` refuses a lead until recorded traffic backs it: at least one `bind_finding_traffic` binding with role `proof` or `verification`. A `baseline` or `supporting` binding does not count, since neither claims the exchange shows the issue, and captured command output does not satisfy a lead yet. Migration 0018 marks the scanner findings a database already holds, so a finding imported before this change is refused too. Findings an agent reported keep the old behavior, and the web UI shows a lead as a lead.
 - `bind_fact_traffic` and `bind_fact_evidence` now refuse a `fact_id` that is not a fact of the active engagement (#701). They looked the fact up by id alone, so a fact from another engagement could be marked verified, and an unset confidence observed, from recorded traffic or this engagement's captured command output. Such a fact now gets the same `fact_id must be a fact node` error as a missing one.

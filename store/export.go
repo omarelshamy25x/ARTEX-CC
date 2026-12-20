@@ -551,13 +551,24 @@ func (s *Store) exportCompanies(ctx context.Context, taskID int64) ([]map[string
 // fact's server-set verification keys name traffic and captures on the
 // exporting server, and factVerified trusts them, so they are dropped rather
 // than carried across: an imported fact stays unverified until it is bound
-// again here.
+// again here. A finding's evidence binding is dropped the same way, so an
+// imported lead cannot arrive already proved.
 func importNodePayload(kind string, payload any) []byte {
-	if m, ok := payload.(map[string]any); ok && kind == KindFact {
-		clean := maps.Clone(m)
-		delete(clean, tools.FactVerifiedTraffic)
-		delete(clean, tools.FactVerifiedEvidence)
-		payload = clean
+	if m, ok := payload.(map[string]any); ok {
+		var clean map[string]any
+		switch kind {
+		case KindFact:
+			clean = maps.Clone(m)
+			delete(clean, tools.FactVerifiedTraffic)
+			delete(clean, tools.FactVerifiedEvidence)
+		case KindFinding:
+			clean = maps.Clone(m)
+			delete(clean, tools.FindingEvidenceKey)
+			delete(clean, tools.FindingEvidenceRoleKey)
+		}
+		if clean != nil {
+			payload = clean
+		}
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

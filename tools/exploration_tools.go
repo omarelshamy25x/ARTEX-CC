@@ -672,7 +672,8 @@ func makeProveGoal(store Store, explorationID int64) Tool {
 		Description: "Call when you judge that a finding/fact proves a goal met: links the evidence node to the goal node and marks the goal met. " +
 			"A fact counts as evidence only when its confidence is observed and it is verified: bound to the recorded exchange its evidence quotes with bind_fact_traffic or to the captured command output it quotes with bind_fact_evidence, " +
 			"or operator_input whose summary an operator hint from the web UI contains. A finding needs neither, " +
-			"unless it came from scanner output: a lead finding proves nothing until recorded traffic backs it. " +
+			"unless it came from scanner output: a lead finding proves nothing until recorded evidence backs it, " +
+			"a bind_finding_traffic proof or verification binding or a capture bound with bind_finding_evidence. " +
 			"When evidence (findings or facts) proves a goal met, call this. When all goals are proved, the engagement is complete.",
 		Schema: obj(map[string]any{
 			"goal_id":     intp("goal node id"),
@@ -704,7 +705,7 @@ func makeProveGoal(store Store, explorationID int64) Tool {
 			}
 
 			if lead, findingID := findingLead(evidenceNode); lead {
-				ok, why, err := leadFindingBacked(ctx, store, findingID)
+				ok, why, err := leadFindingBacked(ctx, store, evidenceNode, findingID)
 				if err != nil {
 					return errResult("prove_goal failed: " + err.Error()), nil
 				}

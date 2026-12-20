@@ -2023,7 +2023,7 @@
   },
   {
    "name": "prove_goal",
-   "description": "Call when you judge that a finding/fact proves a goal met: links the evidence node to the goal node and marks the goal met. A fact counts as evidence only when its confidence is observed and it is verified: bound to the recorded exchange its evidence quotes with bind_fact_traffic or to the captured command output it quotes with bind_fact_evidence, or operator_input whose summary an operator hint from the web UI contains. A finding needs neither, unless it came from scanner output: a lead finding proves nothing until recorded traffic backs it. When evidence (findings or facts) proves a goal met, call this. When all goals are proved, the engagement is complete.",
+   "description": "Call when you judge that a finding/fact proves a goal met: links the evidence node to the goal node and marks the goal met. A fact counts as evidence only when its confidence is observed and it is verified: bound to the recorded exchange its evidence quotes with bind_fact_traffic or to the captured command output it quotes with bind_fact_evidence, or operator_input whose summary an operator hint from the web UI contains. A finding needs neither, unless it came from scanner output: a lead finding proves nothing until recorded evidence backs it, a bind_finding_traffic proof or verification binding or a capture bound with bind_finding_evidence. When evidence (findings or facts) proves a goal met, call this. When all goals are proved, the engagement is complete.",
    "read_only": false,
    "category": "engagement",
    "schema": {
@@ -3111,6 +3111,33 @@
     },
     "required": [
      "fact_id",
+     "evidence_id"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "name": "bind_finding_evidence",
+   "description": "Bind captured command output to a finding as its proof, for sessions the recording proxy does not cover. Run the command with capture_command_output, then call this with the finding node id and the evidence_id it returned. It records that the output was captured and bound to the finding; it does not judge whether the output shows the issue, which is yours to check. It refuses an evidence id that is not a capture recorded in this engagement, and a file that changed after capture. Use role proof for the capture that demonstrates the issue, or verification for a repeat; baseline and supporting do not count. A lead finding from scanner output proves a goal only once a proof or verification binding exists, by this tool or by bind_finding_traffic.",
+   "read_only": false,
+   "category": "evidence",
+   "schema": {
+    "properties": {
+     "evidence_id": {
+      "description": "evidence_id capture_command_output returned for the command whose output backs the finding",
+      "type": "string"
+     },
+     "finding_id": {
+      "description": "finding node id",
+      "type": "integer"
+     },
+     "role": {
+      "description": "proof (default) or verification",
+      "type": "string"
+     }
+    },
+    "required": [
+     "finding_id",
      "evidence_id"
     ],
     "type": "object"
