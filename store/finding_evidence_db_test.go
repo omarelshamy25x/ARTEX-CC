@@ -383,7 +383,8 @@ func TestMergeKeepsLeadBackingWithMovedCapture(t *testing.T) {
 	t.Parallel()
 	h := newFindingEvidenceHarness(t, "run code on the box")
 	tools.RegisterReportTools(h.reg, h.s, h.task, h.expID)
-	if _, err := h.s.AddGoals(h.ctx, h.expID, []tools.GoalInput{{Text: "read the logs"}}, false); err != nil {
+	tools.RegisterFindingTools(h.reg, h.s, h.task, h.expID)
+	if _, err := h.s.AddGoals(h.ctx, h.expID, []tools.GoalInput{{Text: "read the logs"}}, true); err != nil {
 		t.Fatalf("AddGoals: %v", err)
 	}
 	goals, err := h.s.ListNodes(h.ctx, h.expID, KindGoal, 10)
@@ -435,6 +436,7 @@ func TestMergeKeepsLeadBackingWithMovedCapture(t *testing.T) {
 func TestMergeMovesCaptureBindingsAfterPrimary(t *testing.T) {
 	t.Parallel()
 	h := newFindingEvidenceHarness(t, "own the box")
+	tools.RegisterFindingTools(h.reg, h.s, h.task, h.expID)
 	primary, _ := h.lead("primary")
 	secondary, _ := h.lead("secondary")
 	first := h.capture(primary, "id", "primary proof")
