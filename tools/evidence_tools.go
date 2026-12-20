@@ -353,8 +353,10 @@ func makeCaptureCommandOutput(es *evidence.Store, store Store, taskID int64, ec 
 			"The command must only target in-scope hosts. Returns evidence ID, exit code, and an output preview. " +
 			fmt.Sprintf("The command is killed after %s, or once its output passes %d MiB; ", commandTimeout, maxCaptureBytes/(1024*1024)) +
 			"the output so far is still saved, and the result marks it timed_out or truncated. " +
-			"finding_id is optional: without it the output is evidence for a fact, which bind_fact_evidence can verify " +
-			"so the fact proves a goal over a protocol the recording proxy does not see (SSH, SMB, LDAP).",
+			"finding_id is optional: with it the output is saved as that finding's evidence, and bind_finding_evidence " +
+			"with the returned evidence_id is what makes it back the finding, so a reproduction the proxy cannot see " +
+			"(SSH, SMB, LDAP) proves it; without it the output is evidence for a fact, which bind_fact_evidence can verify " +
+			"so the fact proves a goal over a protocol the recording proxy does not see.",
 		Schema: obj(map[string]any{
 			"finding_id":  intp("finding to attach this evidence to (optional)"),
 			"command":     str("shell command to execute"),
@@ -502,6 +504,9 @@ func makeCaptureCommandOutput(es *evidence.Store, store Store, taskID int64, ec 
 				"evidence_id":    ev.ID,
 				"exit_code":      exitCode,
 				"output_preview": string(preview),
+			}
+			if findingID > 0 {
+				res["next"] = fmt.Sprintf("bind this output to finding %d with bind_finding_evidence, role proof or verification, so the capture backs it", findingID)
 			}
 			if timedOut {
 				res["timed_out"] = true

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -64,6 +65,12 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 			if finding.NodeID == 0 {
 				return errResult(fmt.Sprintf("finding %d has no graph node to record the binding on", findingID)), nil
 			}
+			if finding.Dismissed {
+				return errResult(fmt.Sprintf("finding %d is dismissed as a false positive, so a capture bound to it would back nothing; bind the capture to the finding that stands", findingID)), nil
+			}
+			if finding.MergedInto != 0 {
+				return errResult(fmt.Sprintf("finding %d was merged into finding %d; bind the capture to finding %d, which holds the evidence now", findingID, finding.MergedInto, finding.MergedInto)), nil
+			}
 
 			capture, err := store.CommandCapture(ctx, taskID, evidenceID)
 			if err != nil {
@@ -88,7 +95,7 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 			}
 			if finding.Status == FindingStatusLead && capture.StartedAt.Before(finding.CreatedAt) {
 				return errResult(fmt.Sprintf("evidence %s started at %s, before finding %d was imported at %s; a lead is proved by reproducing it after it is imported, so capture the reproduction and bind that",
-					evidenceID, capture.StartedAt.UTC().Format(time.RFC3339), findingID, finding.CreatedAt.UTC().Format(time.RFC3339))), nil
+					evidenceID, capture.StartedAt.UTC().Format(time.RFC3339Nano), findingID, finding.CreatedAt.UTC().Format(time.RFC3339Nano))), nil
 			}
 
 			output, err := capturedOutput(ctx, es, capture)
@@ -103,7 +110,12 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 			if err != nil {
 				return errResult("bind_finding_evidence failed: " + err.Error()), nil
 			}
-			if err := store.BindFindingEvidence(ctx, taskID, findingID, evidenceID, role, len(existing)); err != nil {
+			err = store.BindFindingEvidence(ctx, taskID, findingID, evidenceID, role, len(existing))
+			var boundElsewhere EvidenceAlreadyBoundError
+			switch {
+			case errors.As(err, &boundElsewhere):
+				return errResult(fmt.Sprintf("evidence %s is already bound to finding %d; a capture backs one finding, so capture the reproduction for finding %d and bind that", evidenceID, boundElsewhere.FindingID, findingID)), nil
+			case err != nil:
 				return errResult("bind_finding_evidence failed: " + err.Error()), nil
 			}
 			msg := fmt.Sprintf("finding %d (node %d) is backed by the output of evidence %s (role %s)", findingID, finding.NodeID, evidenceID, role)

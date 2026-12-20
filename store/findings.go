@@ -348,9 +348,10 @@ func (s *Store) FindingTrafficCount(ctx context.Context, findingID int64) (int, 
 func (s *Store) TaskFinding(ctx context.Context, taskID, findingID int64) (*tools.TaskFinding, error) {
 	f := tools.TaskFinding{ID: findingID}
 	err := s.QueryRowContext(ctx, `
-		SELECT COALESCE(node_id, 0), COALESCE(status, ''), COALESCE(worker, ''), created_at
+		SELECT COALESCE(node_id, 0), COALESCE(status, ''), COALESCE(worker, ''), created_at,
+		       dismissed, COALESCE(merged_into, 0)
 		FROM findings WHERE id = $1 AND task_id = $2`, findingID, taskID).
-		Scan(&f.NodeID, &f.Status, &f.Worker, &f.CreatedAt)
+		Scan(&f.NodeID, &f.Status, &f.Worker, &f.CreatedAt, &f.Dismissed, &f.MergedInto)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -360,12 +361,19 @@ func (s *Store) TaskFinding(ctx context.Context, taskID, findingID int64) (*tool
 	return &f, nil
 }
 
+// BindFindingEvidence records that evidenceID backs findingID. The evidence id
+// is unique in the table, so two calls running at once cannot both bind one
+// capture: the second conflicts, changes nothing because the finding it names
+// is not the one holding the capture, and is told which finding holds it.
+// Binding the same capture to the same finding again updates its role and
+// position, which is how a proof becomes a verification.
 func (s *Store) BindFindingEvidence(ctx context.Context, taskID, findingID int64, evidenceID, role string, position int) error {
 	res, err := s.ExecContext(ctx, `
 		INSERT INTO finding_evidence_bindings (finding_id, evidence_id, role, position)
 		SELECT id, $2, $3, $4 FROM findings WHERE id = $1 AND task_id = $5
-		ON CONFLICT (finding_id, evidence_id) DO UPDATE
-		SET role = EXCLUDED.role, position = EXCLUDED.position`,
+		ON CONFLICT (evidence_id) DO UPDATE
+		SET role = EXCLUDED.role, position = EXCLUDED.position
+		WHERE finding_evidence_bindings.finding_id = EXCLUDED.finding_id`,
 		findingID, evidenceID, role, position, taskID)
 	if err != nil {
 		return err
@@ -375,6 +383,13 @@ func (s *Store) BindFindingEvidence(ctx context.Context, taskID, findingID int64
 		return err
 	}
 	if n == 0 {
+		holder, err := s.EvidenceBindingFinding(ctx, taskID, evidenceID)
+		if err != nil {
+			return err
+		}
+		if holder != 0 {
+			return tools.EvidenceAlreadyBoundError{FindingID: holder}
+		}
 		return fmt.Errorf("finding %d not found", findingID)
 	}
 	return nil

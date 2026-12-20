@@ -257,7 +257,11 @@ func (m *mockStore) CommandCapture(context.Context, int64, string) (*tools.Comma
 	return nil, nil
 }
 func (m *mockStore) EachCaptureInput(context.Context, time.Time, func([]byte)) error { return nil }
-func (m *mockStore) CompleteEngagement(context.Context, int64, string) error         { return nil }
+
+func (m *mockStore) EvidenceCaptureCommands(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
+func (m *mockStore) CompleteEngagement(context.Context, int64, string) error { return nil }
 func (m *mockStore) UpdateEngagement(context.Context, int64, *string, *string) error {
 	return nil
 }

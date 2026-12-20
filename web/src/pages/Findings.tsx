@@ -772,7 +772,11 @@ function DetailPanel({
                       </Badge>
                     )}
                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      Output of a command captured in this engagement
+                      {eb.capture_command ? (
+                        <span className="font-mono">$ {eb.capture_command}</span>
+                      ) : (
+                        'Output of a command captured in this engagement'
+                      )}
                     </p>
                   </div>
                 </div>

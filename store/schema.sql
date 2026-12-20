@@ -317,10 +317,9 @@ CREATE TABLE IF NOT EXISTS finding_evidence_bindings (
     role TEXT NOT NULL DEFAULT 'proof' CHECK (role IN ('proof','verification')),
     position INTEGER NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE(finding_id, evidence_id)
+    UNIQUE(evidence_id)
 );
 CREATE INDEX IF NOT EXISTS idx_finding_evidence_order ON finding_evidence_bindings(finding_id, position, id);
-CREATE INDEX IF NOT EXISTS idx_finding_evidence_capture ON finding_evidence_bindings(evidence_id);
 
 CREATE TABLE IF NOT EXISTS task_credentials (
     id         BIGSERIAL PRIMARY KEY,

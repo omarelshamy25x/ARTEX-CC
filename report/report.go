@@ -120,7 +120,7 @@ func Markdown(in Input) string {
 				fmt.Fprintf(&b, "_Superseded: intent #%d that produced this finding was reopened for a redo._\n\n", f.SupersededByReopen)
 			}
 			if f.Status == FindingStatusLead {
-				b.WriteString("_Scanner lead, backed by recorded traffic bound as proof or verification._\n\n")
+				fmt.Fprintf(&b, "_Scanner lead, backed by %s._\n\n", nz(f.LeadBacking, "recorded traffic bound as proof or verification"))
 			}
 			if f.Endpoint != "" {
 				fmt.Fprintf(&b, "**Endpoint**: %s\n\n", inlineCode(f.Endpoint))

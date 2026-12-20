@@ -25,6 +25,7 @@ type findingMockStore struct {
 	dupes            []Finding
 	trafficCount     int
 	trafficCountFn   func(int64) (int, error)
+	evidenceCount    int
 	boundSnapshot    string
 	added            FindingInput
 }
@@ -56,6 +57,10 @@ func (m *findingMockStore) FindingTrafficCount(_ context.Context, findingID int6
 		return m.trafficCountFn(findingID)
 	}
 	return m.trafficCount, nil
+}
+
+func (m *findingMockStore) FindingEvidenceCount(_ context.Context, _ int64) (int, error) {
+	return m.evidenceCount, nil
 }
 
 func (m *findingMockStore) MergeFindings(_ context.Context, _, _ int64, _ []int64) (*MergedFinding, error) {
@@ -591,6 +596,47 @@ func TestListFindingsWithTrafficCount(t *testing.T) {
 	}
 	if !strings.Contains(r.Content, `"traffic_count":3`) {
 		t.Errorf("expected traffic_count, got: %s", r.Content)
+	}
+}
+
+func TestListFindingsWithEvidenceCount(t *testing.T) {
+	t.Parallel()
+	ms := &findingMockStore{
+		findings:      []Finding{{ID: 10, Summary: "has a bound capture"}},
+		evidenceCount: 2,
+	}
+	reg := NewRegistry()
+	RegisterFindingTools(reg, ms, 1, 1)
+
+	tool, _ := reg.Lookup("list_findings")
+	r, err := tool.Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if r.IsError {
+		t.Fatalf("expected success, got error: %s", r.Content)
+	}
+	if !strings.Contains(r.Content, `"evidence_count":2`) {
+		t.Errorf("expected evidence_count, got: %s", r.Content)
+	}
+}
+
+func TestListFindingsOmitsZeroEvidenceCount(t *testing.T) {
+	t.Parallel()
+	ms := &findingMockStore{findings: []Finding{{ID: 10, Summary: "nothing bound"}}}
+	reg := NewRegistry()
+	RegisterFindingTools(reg, ms, 1, 1)
+
+	tool, _ := reg.Lookup("list_findings")
+	r, err := tool.Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if r.IsError {
+		t.Fatalf("expected success, got error: %s", r.Content)
+	}
+	if strings.Contains(r.Content, "evidence_count") {
+		t.Errorf("expected no evidence_count for a finding with none bound, got: %s", r.Content)
 	}
 }
 

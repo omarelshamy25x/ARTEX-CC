@@ -333,6 +333,10 @@ func (m *mockStore) CommandCapture(_ context.Context, _ int64, _ string) (*Comma
 	return nil, nil
 }
 
+func (m *mockStore) EvidenceCaptureCommands(_ context.Context, _ []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (m *mockStore) EachCaptureInput(_ context.Context, _ time.Time, _ func([]byte)) error {
 	return nil
 }

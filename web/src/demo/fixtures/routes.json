@@ -3069,7 +3069,7 @@
   },
   {
    "name": "capture_command_output",
-   "description": "Run a command and save its combined stdout+stderr as evidence (kind=poc_output). The command must only target in-scope hosts. Returns evidence ID, exit code, and an output preview. The command is killed after 30s, or once its output passes 10 MiB; the output so far is still saved, and the result marks it timed_out or truncated. finding_id is optional: without it the output is evidence for a fact, which bind_fact_evidence can verify so the fact proves a goal over a protocol the recording proxy does not see (SSH, SMB, LDAP).",
+   "description": "Run a command and save its combined stdout+stderr as evidence (kind=poc_output). The command must only target in-scope hosts. Returns evidence ID, exit code, and an output preview. The command is killed after 30s, or once its output passes 10 MiB; the output so far is still saved, and the result marks it timed_out or truncated. finding_id is optional: with it the output is saved as that finding's evidence, and bind_finding_evidence with the returned evidence_id is what makes it back the finding, so a reproduction the proxy cannot see (SSH, SMB, LDAP) proves it; without it the output is evidence for a fact, which bind_fact_evidence can verify so the fact proves a goal over a protocol the recording proxy does not see.",
    "read_only": false,
    "category": "evidence",
    "schema": {

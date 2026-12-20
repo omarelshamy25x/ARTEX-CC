@@ -59,6 +59,7 @@ func makeGenerateReport(store Store, taskID, explorationID int64) Tool {
 					Status:    f.Status,
 
 					LeadBacked:         backing[f.ID].backed,
+					LeadBacking:        backing[f.ID].by,
 					SupersededByReopen: f.SupersededByReopen,
 				}
 			}

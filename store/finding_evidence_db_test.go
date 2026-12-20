@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
@@ -240,6 +243,134 @@ func TestBindFindingEvidenceRefusesAnotherEngagementsFinding(t *testing.T) {
 	r := h.run("bind_finding_evidence", map[string]any{"finding_id": otherFinding, "evidence_id": evidenceID})
 	if !r.IsError || !strings.Contains(r.Content, "is not a finding of this engagement") {
 		t.Errorf("IsError = %v, content %q, want a refusal naming the engagement", r.IsError, r.Content)
+	}
+}
+
+// TestBindFindingEvidenceOneCaptureOneFinding: one capture backs one finding
+// even when two binds race for it. The uniqueness is a row constraint, so the
+// second insert conflicts instead of passing a read the first has not
+// committed yet; a check before the insert let both take the same capture in
+// 29 of 30 rounds.
+func TestBindFindingEvidenceOneCaptureOneFinding(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	first, _ := h.lead("first")
+	second, _ := h.lead("second")
+
+	const rounds = 30
+	for round := range rounds {
+		evidenceID := h.capture(0, "id", fmt.Sprintf("reproduced the match, round %d", round))
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		start := make(chan struct{})
+		for i, findingID := range []int64{first, second} {
+			wg.Add(1)
+			go func(i int, findingID int64) {
+				defer wg.Done()
+				<-start
+				errs[i] = h.s.BindFindingEvidence(h.ctx, h.task, findingID, evidenceID, "proof", i)
+			}(i, findingID)
+		}
+		close(start)
+		wg.Wait()
+
+		won := 0
+		for _, err := range errs {
+			if err == nil {
+				won++
+				continue
+			}
+			var boundElsewhere tools.EvidenceAlreadyBoundError
+			if !errors.As(err, &boundElsewhere) {
+				t.Fatalf("round %d: losing bind = %v, want an already-bound conflict", round, err)
+			}
+		}
+		if won != 1 {
+			t.Fatalf("round %d: %d binds won, want exactly 1", round, won)
+		}
+		bound, err := h.s.EvidenceBindingFinding(h.ctx, h.task, evidenceID)
+		if err != nil {
+			t.Fatalf("round %d: EvidenceBindingFinding: %v", round, err)
+		}
+		if bound != first && bound != second {
+			t.Fatalf("round %d: capture is bound to finding %d, want %d or %d", round, bound, first, second)
+		}
+	}
+}
+
+// TestBindFindingEvidenceRefusesDismissedFinding: a capture bound to a finding
+// dismissed as a false positive would back nothing, and would keep the capture
+// from the finding that stands.
+func TestBindFindingEvidenceRefusesDismissedFinding(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	findingID, _ := h.lead("Log4Shell")
+	if err := h.s.DismissFinding(h.ctx, h.task, findingID, "version banner, not the CVE"); err != nil {
+		t.Fatalf("DismissFinding: %v", err)
+	}
+	evidenceID := h.capture(findingID, "id", "reproduced the match")
+
+	r := h.run("bind_finding_evidence", map[string]any{"finding_id": findingID, "evidence_id": evidenceID})
+	if !r.IsError || !strings.Contains(r.Content, "is dismissed") {
+		t.Errorf("IsError = %v, content %q, want a refusal naming the dismissal", r.IsError, r.Content)
+	}
+	if bound, _ := h.s.ListFindingEvidence(h.ctx, findingID); len(bound) != 0 {
+		t.Errorf("bindings = %v, want none", bound)
+	}
+}
+
+// TestBindFindingEvidenceRefusesMergedFinding: a merged finding is gone, and a
+// capture bound to it could no longer be bound to the finding that holds it.
+func TestBindFindingEvidenceRefusesMergedFinding(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	primary, _ := h.lead("primary")
+	secondary, _ := h.lead("duplicate")
+	if _, err := h.s.MergeFindings(h.ctx, h.task, primary, []int64{secondary}); err != nil {
+		t.Fatalf("MergeFindings: %v", err)
+	}
+	evidenceID := h.capture(secondary, "id", "reproduced the match")
+
+	r := h.run("bind_finding_evidence", map[string]any{"finding_id": secondary, "evidence_id": evidenceID})
+	if !r.IsError || !strings.Contains(r.Content, fmt.Sprintf("was merged into finding %d", primary)) {
+		t.Errorf("IsError = %v, content %q, want a refusal naming the primary", r.IsError, r.Content)
+	}
+	if r := h.run("bind_finding_evidence", map[string]any{"finding_id": primary, "evidence_id": evidenceID}); r.IsError {
+		t.Errorf("binding the primary: %s", r.Content)
+	}
+}
+
+// TestReportCountsCaptureBackedLead: a scanner lead backed only by a bound
+// capture is a confirmed finding in the report, and the report says a capture
+// backs it rather than recorded traffic.
+func TestReportCountsCaptureBackedLead(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	tools.RegisterReportTools(h.reg, h.s, h.task, h.expID)
+	findingID, nodeID := h.lead("Log4Shell")
+
+	before := h.run("generate_report", map[string]any{})
+	if before.IsError || !strings.Contains(before.Content, "Unreproduced scanner leads: **1**") {
+		t.Fatalf("report before the binding = %q", before.Content)
+	}
+
+	evidenceID := h.capture(findingID, "id", "reproduced the match over ssh")
+	if r := h.run("bind_finding_evidence", map[string]any{"finding_id": findingID, "evidence_id": evidenceID}); r.IsError {
+		t.Fatalf("bind_finding_evidence: %s", r.Content)
+	}
+
+	out := h.run("generate_report", map[string]any{})
+	if out.IsError {
+		t.Fatalf("generate_report: %s", out.Content)
+	}
+	if !strings.Contains(out.Content, "Confirmed findings: **1**") || strings.Contains(out.Content, "Unreproduced scanner leads") {
+		t.Errorf("a capture-backed lead should count as confirmed:\n%s", out.Content)
+	}
+	if !strings.Contains(out.Content, "_Scanner lead, backed by a bound capture as proof or verification._") {
+		t.Errorf("the report should say a capture backs the lead:\n%s", out.Content)
+	}
+	if r := h.proveGoal(nodeID); r.IsError {
+		t.Errorf("prove_goal on the capture-backed lead: %s", r.Content)
 	}
 }
 

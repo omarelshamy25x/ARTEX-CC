@@ -41,10 +41,11 @@ func leadFindingBacked(ctx context.Context, store Store, findingID int64) (bool,
 	return b.backed, b.why, nil
 }
 
-// leadBacking is whether a lead finding has recorded evidence behind it and,
-// when it has not, what is missing.
+// leadBacking is whether a lead finding has recorded evidence behind it, which
+// route that evidence came by, and, when nothing backs it, what is missing.
 type leadBacking struct {
 	backed bool
+	by     string
 	why    string
 }
 
@@ -75,16 +76,25 @@ func leadFindingsBacking(ctx context.Context, store Store, findingIDs []int64) (
 // evidenceBacking reads both routes a lead can be backed by: captured command
 // output bound to it, and traffic bound to it.
 func evidenceBacking(captures []EvidenceBinding, bindings []TrafficBinding) leadBacking {
+	byTraffic, byCapture := false, false
 	for _, b := range captures {
 		if findingEvidenceRoles[strings.ToLower(strings.TrimSpace(b.Role))] {
-			return leadBacking{backed: true}
+			byCapture = true
 		}
 	}
 	for _, b := range bindings {
 		switch strings.ToLower(strings.TrimSpace(b.Role)) {
 		case "proof", "verification":
-			return leadBacking{backed: true}
+			byTraffic = true
 		}
+	}
+	switch {
+	case byTraffic && byCapture:
+		return leadBacking{backed: true, by: "recorded traffic and a bound capture as proof or verification"}
+	case byTraffic:
+		return leadBacking{backed: true, by: "recorded traffic bound as proof or verification"}
+	case byCapture:
+		return leadBacking{backed: true, by: "a bound capture as proof or verification"}
 	}
 	if len(bindings) == 0 && len(captures) == 0 {
 		return leadBacking{why: "nothing is bound to it; reproduce the match through the recording proxy and bind that exchange with bind_finding_traffic using role proof or verification, or run the reproduction with capture_command_output and bind its output with bind_finding_evidence, or dismiss_finding it as a false positive"}

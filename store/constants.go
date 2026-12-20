@@ -45,7 +45,7 @@ const (
 	FindingStatusRiskAccepted  = "risk_accepted"
 	// FindingStatusLead marks a finding a scanner import created. Nobody has
 	// reproduced it, so prove_goal will not take it as proof of a goal until
-	// recorded traffic backs it.
+	// recorded traffic or bound captured output backs it.
 	FindingStatusLead = "lead"
 )
 

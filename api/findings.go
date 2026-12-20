@@ -89,7 +89,23 @@ func (a *API) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(f)
 			json.Unmarshal(b, &result)
 			result["traffic_bindings"] = bindings
-			result["evidence_bindings"] = evidence
+			evidenceIDs := make([]string, 0, len(evidence))
+			for _, e := range evidence {
+				evidenceIDs = append(evidenceIDs, e.EvidenceID)
+			}
+			commands, _ := a.store.EvidenceCaptureCommands(r.Context(), evidenceIDs)
+			out := make([]map[string]any, 0, len(evidence))
+			for _, e := range evidence {
+				m := map[string]any{
+					"id": e.ID, "finding_id": e.FindingID, "evidence_id": e.EvidenceID,
+					"role": e.Role, "position": e.Position,
+				}
+				if command, ok := commands[e.EvidenceID]; ok {
+					m["capture_command"] = command
+				}
+				out = append(out, m)
+			}
+			result["evidence_bindings"] = out
 			timestamps := a.findingTimestamps(r.Context())
 			if ts, ok := timestamps[f.ID]; ok {
 				result["created_at"] = ts

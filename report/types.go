@@ -12,10 +12,13 @@ type ReportFinding struct {
 	Evidence  string
 	Endpoint  string
 	Status    string
-	// LeadBacked marks a lead that recorded traffic bound as proof or
-	// verification backs, the rule prove_goal applies. A lead without it is
-	// an unreproduced scanner match and is not reported as confirmed.
-	LeadBacked bool
+	// LeadBacked marks a lead that recorded traffic or a bound capture, as
+	// proof or verification, backs: the rule prove_goal applies. A lead
+	// without it is an unreproduced scanner match and is not reported as
+	// confirmed. LeadBacking says which of the two backs it, for the line the
+	// report prints under the finding.
+	LeadBacked  bool
+	LeadBacking string
 
 	SupersededByReopen int64
 }

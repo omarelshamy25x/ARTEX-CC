@@ -121,6 +121,9 @@ type Store interface {
 	FinishCommandCapture(ctx context.Context, id int64, evidenceID, sha256 string, outputOffset int64) error
 	RecordAgentInput(ctx context.Context, taskID int64, windows []byte) error
 	CommandCapture(ctx context.Context, taskID int64, evidenceID string) (*CommandCapture, error)
+	// EvidenceCaptureCommands returns the command each of evidenceIDs was
+	// captured from, for the ids a capture_command_output run saved.
+	EvidenceCaptureCommands(ctx context.Context, evidenceIDs []string) (map[string]string, error)
 	EachCaptureInput(ctx context.Context, until time.Time, fn func(windows []byte)) error
 
 	// Engagement management
@@ -292,7 +295,7 @@ type FindingInput struct {
 	// Status is the finding's lifecycle status. Empty means pending, which is
 	// what a finding someone reported is. A scanner import passes
 	// FindingStatusLead, which prove_goal will not take as proof until
-	// recorded traffic backs it.
+	// recorded traffic or bound captured output backs it.
 	Status string `json:"status,omitempty"`
 }
 
@@ -642,11 +645,24 @@ type CommandCapture struct {
 // TaskFinding is a finding of the active engagement: the task-scoped id the
 // finding tools take, and the graph node that carries its payload and state.
 type TaskFinding struct {
-	ID        int64     `json:"id"`
-	NodeID    int64     `json:"node_id"`
-	Status    string    `json:"status"`
-	Worker    string    `json:"worker"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         int64     `json:"id"`
+	NodeID     int64     `json:"node_id"`
+	Status     string    `json:"status"`
+	Worker     string    `json:"worker"`
+	CreatedAt  time.Time `json:"created_at"`
+	Dismissed  bool      `json:"dismissed"`
+	MergedInto int64     `json:"merged_into,omitempty"`
+}
+
+// EvidenceAlreadyBoundError is what BindFindingEvidence returns when another
+// finding already holds the capture: evidence ids are unique, so the database
+// decides which bind wins rather than the check before it.
+type EvidenceAlreadyBoundError struct {
+	FindingID int64
+}
+
+func (e EvidenceAlreadyBoundError) Error() string {
+	return fmt.Sprintf("evidence is already bound to finding %d", e.FindingID)
 }
 
 // EvidenceBinding is a capture_command_output run's output bound to a finding
