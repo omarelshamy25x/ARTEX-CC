@@ -20,6 +20,7 @@ type API struct {
 
 	files     *FileStore
 	workspace string
+	dataDir   string
 	claudeBin string
 	hub       *Hub
 	changes   changeBatcher
@@ -58,6 +59,7 @@ func WithDataDir(dir string) Option {
 	return func(a *API) {
 		a.files = NewFileStore(dir)
 		a.workspace = filepath.Join(dir, workspaceDir)
+		a.dataDir = dir
 	}
 }
 

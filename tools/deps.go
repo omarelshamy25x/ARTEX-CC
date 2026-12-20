@@ -665,6 +665,28 @@ func (e EvidenceAlreadyBoundError) Error() string {
 	return fmt.Sprintf("evidence is already bound to finding %d", e.FindingID)
 }
 
+// FindingDismissedError is what a write to a finding returns when the finding
+// was dismissed: the row is still there, but nothing recorded against it backs
+// anything.
+type FindingDismissedError struct {
+	FindingID int64
+}
+
+func (e FindingDismissedError) Error() string {
+	return fmt.Sprintf("finding %d is dismissed", e.FindingID)
+}
+
+// FindingMergedError is what a write to a finding returns when the finding was
+// merged into another, and names the finding that holds its evidence now.
+type FindingMergedError struct {
+	FindingID  int64
+	MergedInto int64
+}
+
+func (e FindingMergedError) Error() string {
+	return fmt.Sprintf("finding %d was merged into finding %d", e.FindingID, e.MergedInto)
+}
+
 // EvidenceBinding is a capture_command_output run's output bound to a finding
 // as its proof or verification.
 type EvidenceBinding struct {

@@ -287,7 +287,8 @@ func makeMergeFindings(store Store, taskID int64) Tool {
 		Name:     "merge_findings",
 		Category: CategoryFindings,
 		Description: "Merge two or more findings into a single primary finding. " +
-			"Evidence, bound traffic and assets from secondary findings are folded into the primary. " +
+			"Evidence, bound traffic, bound captures and assets from secondary findings are folded into the primary: " +
+			"traffic bindings are copied and capture bindings move, since one capture backs one finding. " +
 			"Secondary findings are marked as duplicates with a pointer to the primary. " +
 			"If primary_id was already merged, the merge goes to the live finding it now points to: " +
 			"the result's id is that finding and requested_primary_id is the one you passed. " +

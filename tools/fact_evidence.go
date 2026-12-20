@@ -349,6 +349,47 @@ func makeBindFactEvidence(es *evidence.Store, store Store, taskID, explorationID
 
 // capturedOutput reads a capture's command output from its evidence file,
 // refusing a file whose content no longer has the hash recorded at capture.
+// captureHeaderLimit bounds how much of an evidence file is read for the
+// header capture_command_output writes ahead of the output.
+const captureHeaderLimit = 4096
+
+// captureHeader reads the header capture_command_output wrote ahead of a
+// capture's output: the command, its exit code and its description.
+func captureHeader(ctx context.Context, es *evidence.Store, c *CommandCapture) (string, error) {
+	rc, err := es.Read(ctx, c.EvidenceID)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	limit := c.OutputOffset
+	if limit <= 0 || limit > captureHeaderLimit {
+		limit = captureHeaderLimit
+	}
+	data, err := io.ReadAll(io.LimitReader(rc, limit))
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// CaptureExitCode reads the exit code out of the header capture_command_output
+// wrote into an evidence file. It reports false for a file the tool did not
+// write, so a capture whose exit code cannot be read shows none rather than 0.
+func CaptureExitCode(header string) (int, bool) {
+	for _, line := range strings.Split(header, "\n") {
+		rest, ok := strings.CutPrefix(line, "# exit_code: ")
+		if !ok {
+			continue
+		}
+		code, err := strconv.Atoi(strings.TrimSpace(rest))
+		if err != nil {
+			return 0, false
+		}
+		return code, true
+	}
+	return 0, false
+}
+
 func capturedOutput(ctx context.Context, es *evidence.Store, c *CommandCapture) (string, error) {
 	rc, err := es.Read(ctx, c.EvidenceID)
 	if err != nil {

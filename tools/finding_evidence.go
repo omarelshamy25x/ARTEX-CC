@@ -65,13 +65,6 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 			if finding.NodeID == 0 {
 				return errResult(fmt.Sprintf("finding %d has no graph node to record the binding on", findingID)), nil
 			}
-			if finding.Dismissed {
-				return errResult(fmt.Sprintf("finding %d is dismissed as a false positive, so a capture bound to it would back nothing; bind the capture to the finding that stands", findingID)), nil
-			}
-			if finding.MergedInto != 0 {
-				return errResult(fmt.Sprintf("finding %d was merged into finding %d; bind the capture to finding %d, which holds the evidence now", findingID, finding.MergedInto, finding.MergedInto)), nil
-			}
-
 			capture, err := store.CommandCapture(ctx, taskID, evidenceID)
 			if err != nil {
 				return errResult("bind_finding_evidence failed: " + err.Error()), nil
@@ -111,14 +104,27 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 				return errResult("bind_finding_evidence failed: " + err.Error()), nil
 			}
 			err = store.BindFindingEvidence(ctx, taskID, findingID, evidenceID, role, len(existing))
-			var boundElsewhere EvidenceAlreadyBoundError
+			var (
+				boundElsewhere EvidenceAlreadyBoundError
+				dismissed      FindingDismissedError
+				merged         FindingMergedError
+			)
 			switch {
 			case errors.As(err, &boundElsewhere):
 				return errResult(fmt.Sprintf("evidence %s is already bound to finding %d; a capture backs one finding, so capture the reproduction for finding %d and bind that", evidenceID, boundElsewhere.FindingID, findingID)), nil
+			case errors.As(err, &dismissed):
+				return errResult(fmt.Sprintf("finding %d is dismissed as a false positive, so a capture bound to it would back nothing; bind the capture to the finding that stands", findingID)), nil
+			case errors.As(err, &merged):
+				return errResult(fmt.Sprintf("finding %d was merged into finding %d; bind the capture to finding %d, which holds the evidence now", findingID, merged.MergedInto, merged.MergedInto)), nil
 			case err != nil:
 				return errResult("bind_finding_evidence failed: " + err.Error()), nil
 			}
 			msg := fmt.Sprintf("finding %d (node %d) is backed by the output of evidence %s (role %s)", findingID, finding.NodeID, evidenceID, role)
+			if header, err := captureHeader(ctx, es, capture); err == nil {
+				if code, ok := CaptureExitCode(header); ok {
+					msg += fmt.Sprintf("; the captured command exited %d", code)
+				}
+			}
 			if finding.Status == FindingStatusLead {
 				msg += "; it came from scanner output, and prove_goal will take it now"
 			}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
 
@@ -102,6 +104,9 @@ func (a *API) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 				}
 				if command, ok := commands[e.EvidenceID]; ok {
 					m["capture_command"] = command
+					if code, ok := a.captureExitCode(r.Context(), e.EvidenceID); ok {
+						m["capture_exit_code"] = code
+					}
 				}
 				out = append(out, m)
 			}
@@ -147,4 +152,24 @@ func (a *API) handleDismissFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Broadcast(eventFindingsChanged, map[string]any{"action": "dismiss", "finding_id": id})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// captureExitCode reads the exit code capture_command_output wrote in an
+// evidence file's header, so finding detail shows a capture that failed. A
+// server without a data directory, or a file the tool did not write, reports
+// none rather than 0.
+func (a *API) captureExitCode(ctx context.Context, evidenceID string) (int, bool) {
+	if a.dataDir == "" {
+		return 0, false
+	}
+	rc, err := evidence.NewStore(a.dataDir).Read(ctx, evidenceID)
+	if err != nil {
+		return 0, false
+	}
+	defer rc.Close()
+	header, err := io.ReadAll(io.LimitReader(rc, 4096))
+	if err != nil {
+		return 0, false
+	}
+	return tools.CaptureExitCode(string(header))
 }

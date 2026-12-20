@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
 	"github.com/SREsAreHumanToo/ARTEX-CC/store"
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
@@ -38,22 +40,27 @@ func TestFindingDetailShowsCaptureBindings_Store(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	captured := fmt.Sprintf("ev-api-capture-%d", findingID)
+	dir := t.TempDir()
+	header := "$ id\n# exit_code: 7\n# description: reproduced the match over ssh\n\n"
+	ev, err := evidence.NewStore(dir).Save(ctx, taskID, findingID, "poc_output", "poc_id.txt", strings.NewReader(header+"uid=0(root)\n"))
+	if err != nil {
+		t.Fatalf("save evidence: %v", err)
+	}
 	captureID, err := s.StartCommandCapture(ctx, taskID, "id", "reproduced the match over ssh", []byte{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishCommandCapture(ctx, captureID, captured, "sha", 10); err != nil {
+	if err := s.FinishCommandCapture(ctx, captureID, ev.ID, ev.SHA256, int64(len(header))); err != nil {
 		t.Fatal(err)
 	}
 	saved := fmt.Sprintf("ev-api-saved-%d", findingID)
-	for i, evidenceID := range []string{captured, saved} {
+	for i, evidenceID := range []string{ev.ID, saved} {
 		if err := s.BindFindingEvidence(ctx, taskID, findingID, evidenceID, "proof", i); err != nil {
 			t.Fatalf("BindFindingEvidence %s: %v", evidenceID, err)
 		}
 	}
 
-	h := New(s, nil, taskID, expID).Handler()
+	h := New(s, nil, taskID, expID, WithDataDir(dir)).Handler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/findings/%d", findingID), nil))
 	if rec.Code != http.StatusOK {
@@ -68,13 +75,19 @@ func TestFindingDetailShowsCaptureBindings_Store(t *testing.T) {
 	if len(body.Bindings) != 2 {
 		t.Fatalf("evidence_bindings = %v, want both captures", body.Bindings)
 	}
-	if got := body.Bindings[0]["evidence_id"]; got != captured {
-		t.Fatalf("first binding = %v, want %s", got, captured)
+	if got := body.Bindings[0]["evidence_id"]; got != ev.ID {
+		t.Fatalf("first binding = %v, want %s", got, ev.ID)
 	}
 	if got := body.Bindings[0]["capture_command"]; got != "id" {
 		t.Errorf("capture_command = %v, want the command the capture ran", got)
 	}
+	if got := body.Bindings[0]["capture_exit_code"]; got != float64(7) {
+		t.Errorf("capture_exit_code = %v, want the 7 the command exited", got)
+	}
 	if _, ok := body.Bindings[1]["capture_command"]; ok {
 		t.Errorf("a saved evidence file has no capture command, got %v", body.Bindings[1]["capture_command"])
+	}
+	if _, ok := body.Bindings[1]["capture_exit_code"]; ok {
+		t.Errorf("a saved evidence file has no exit code, got %v", body.Bindings[1]["capture_exit_code"])
 	}
 }

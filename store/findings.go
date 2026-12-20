@@ -370,10 +370,18 @@ func (s *Store) TaskFinding(ctx context.Context, taskID, findingID int64) (*tool
 // is not the one holding the capture, and is told which finding holds it.
 // Binding the same capture to the same finding again updates its role and
 // position, which is how a proof becomes a verification.
+//
+// The insert locks the finding and rechecks that it is live, so a dismissal or
+// a merge that commits between the tool's read and this write cannot leave the
+// capture on a finding that backs nothing: the insert waits for the merge and
+// then inserts nothing. When it inserts nothing, the finding is read again so
+// the error names the dismissal or the finding the merge kept.
 func (s *Store) BindFindingEvidence(ctx context.Context, taskID, findingID int64, evidenceID, role string, position int) error {
 	res, err := s.ExecContext(ctx, `
 		INSERT INTO finding_evidence_bindings (finding_id, evidence_id, role, position)
-		SELECT id, $2, $3, $4 FROM findings WHERE id = $1 AND task_id = $5
+		SELECT id, $2, $3, $4 FROM findings
+		WHERE id = $1 AND task_id = $5 AND merged_into IS NULL AND NOT dismissed
+		FOR KEY SHARE
 		ON CONFLICT (evidence_id) DO UPDATE
 		SET role = EXCLUDED.role, position = EXCLUDED.position
 		WHERE finding_evidence_bindings.finding_id = EXCLUDED.finding_id`,
@@ -385,17 +393,29 @@ func (s *Store) BindFindingEvidence(ctx context.Context, taskID, findingID int64
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		holder, err := s.EvidenceBindingFinding(ctx, taskID, evidenceID)
-		if err != nil {
-			return err
-		}
-		if holder != 0 {
-			return tools.EvidenceAlreadyBoundError{FindingID: holder}
-		}
-		return fmt.Errorf("finding %d not found", findingID)
+	if n > 0 {
+		return nil
 	}
-	return nil
+	finding, err := s.TaskFinding(ctx, taskID, findingID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case finding == nil:
+		return fmt.Errorf("finding %d not found", findingID)
+	case finding.Dismissed:
+		return tools.FindingDismissedError{FindingID: findingID}
+	case finding.MergedInto != 0:
+		return tools.FindingMergedError{FindingID: findingID, MergedInto: finding.MergedInto}
+	}
+	holder, err := s.EvidenceBindingFinding(ctx, taskID, evidenceID)
+	if err != nil {
+		return err
+	}
+	if holder != 0 {
+		return tools.EvidenceAlreadyBoundError{FindingID: holder}
+	}
+	return fmt.Errorf("finding %d not found", findingID)
 }
 
 func (s *Store) ListFindingEvidence(ctx context.Context, findingID int64) ([]tools.EvidenceBinding, error) {
@@ -708,6 +728,9 @@ func (s *Store) mergeFindings(ctx context.Context, taskID, primaryID int64, seco
 		if err := copyTrafficBindingsTx(ctx, tx, secID, rootID); err != nil {
 			return nil, err
 		}
+		if err := moveFindingEvidenceTx(ctx, tx, secID, rootID); err != nil {
+			return nil, err
+		}
 	}
 
 	// A primary without an endpoint of its own takes over the fingerprint of
@@ -858,6 +881,22 @@ func copyTrafficBindingsTx(ctx context.Context, tx *sql.Tx, findingID, toFinding
 		  AND NOT EXISTS (SELECT 1 FROM finding_traffic_bindings p WHERE p.finding_id = $2 AND p.snapshot_id = s.snapshot_id)`,
 		findingID, toFinding); err != nil {
 		return fmt.Errorf("copy traffic bindings of finding %d: %w", findingID, err)
+	}
+	return nil
+}
+
+// moveFindingEvidenceTx moves the capture bindings of a merged finding to
+// toFinding, after its own and in their order, so a scanner lead whose goal
+// proofs move keeps the capture that backs it. One capture backs one finding,
+// so the rows move rather than being copied and the merged finding keeps none.
+func moveFindingEvidenceTx(ctx context.Context, tx *sql.Tx, findingID, toFinding int64) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE finding_evidence_bindings b
+		SET finding_id = $2,
+		    position = (SELECT COALESCE(MAX(position) + 1, 0) FROM finding_evidence_bindings WHERE finding_id = $2)
+		               + ROW_NUMBER() OVER (ORDER BY b.position, b.id) - 1
+		WHERE b.finding_id = $1`, findingID, toFinding); err != nil {
+		return fmt.Errorf("move capture bindings of finding %d: %w", findingID, err)
 	}
 	return nil
 }

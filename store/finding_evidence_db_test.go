@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
@@ -371,6 +373,155 @@ func TestReportCountsCaptureBackedLead(t *testing.T) {
 	}
 	if r := h.proveGoal(nodeID); r.IsError {
 		t.Errorf("prove_goal on the capture-backed lead: %s", r.Content)
+	}
+}
+
+// TestMergeKeepsLeadBackingWithMovedCapture: merging a capture-backed lead that
+// proved a goal into an unbacked one leaves the kept lead backed, because the
+// capture moves with it rather than staying on the finding that is now gone.
+func TestMergeKeepsLeadBackingWithMovedCapture(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "run code on the box")
+	tools.RegisterReportTools(h.reg, h.s, h.task, h.expID)
+	if _, err := h.s.AddGoals(h.ctx, h.expID, []tools.GoalInput{{Text: "read the logs"}}, false); err != nil {
+		t.Fatalf("AddGoals: %v", err)
+	}
+	goals, err := h.s.ListNodes(h.ctx, h.expID, KindGoal, 10)
+	if err != nil || len(goals) != 2 {
+		t.Fatalf("goals = %v, err = %v", goals, err)
+	}
+	slices.SortFunc(goals, func(x, y tools.Node) int { return int(x.ID - y.ID) })
+
+	backed, backedNode := h.lead("Log4Shell")
+	kept, keptNode := h.lead("Log4j RCE")
+	evidenceID := h.capture(backed, "id", "reproduced the match over ssh")
+	if r := h.run("bind_finding_evidence", map[string]any{"finding_id": backed, "evidence_id": evidenceID}); r.IsError {
+		t.Fatalf("bind_finding_evidence: %s", r.Content)
+	}
+	if r := h.run("prove_goal", map[string]any{"goal_id": goals[0].ID, "evidence_id": backedNode, "reason": "reproduced"}); r.IsError {
+		t.Fatalf("prove_goal with the backed lead: %s", r.Content)
+	}
+	if r := h.run("merge_findings", map[string]any{"finding_ids": []int64{backed, kept}, "primary_id": kept}); r.IsError {
+		t.Fatalf("merge_findings: %s", r.Content)
+	}
+
+	if got := goalState(t, h.s, goals[0].ID); got != "met" {
+		t.Fatalf("goal state after merge = %q, want met", got)
+	}
+	out := h.run("generate_report", map[string]any{})
+	if out.IsError {
+		t.Fatalf("generate_report: %s", out.Content)
+	}
+	if !strings.Contains(out.Content, "Confirmed findings: **1**") || strings.Contains(out.Content, "Unreproduced scanner leads") {
+		t.Fatalf("the kept lead should still be confirmed after the merge:\n%s", out.Content)
+	}
+	if r := h.run("prove_goal", map[string]any{"goal_id": goals[1].ID, "evidence_id": keptNode, "reason": "same capture"}); r.IsError {
+		t.Fatalf("prove_goal with the kept lead = %q, want the goal met", r.Content)
+	}
+	if got := goalState(t, h.s, goals[1].ID); got != "met" {
+		t.Errorf("second goal state = %q, want met", got)
+	}
+	if bound, err := h.s.ListFindingEvidence(h.ctx, backed); err != nil || len(bound) != 0 {
+		t.Errorf("merged finding holds %v, err = %v: the capture moves rather than being copied", bound, err)
+	}
+	if bound, err := h.s.ListFindingEvidence(h.ctx, kept); err != nil || len(bound) != 1 || bound[0].EvidenceID != evidenceID {
+		t.Errorf("kept finding holds %v, err = %v, want the capture", bound, err)
+	}
+}
+
+// TestMergeMovesCaptureBindingsAfterPrimary: moved captures follow the kept
+// finding's own in the merged finding's order, and the merged finding keeps
+// none of them.
+func TestMergeMovesCaptureBindingsAfterPrimary(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	primary, _ := h.lead("primary")
+	secondary, _ := h.lead("secondary")
+	first := h.capture(primary, "id", "primary proof")
+	second := h.capture(secondary, "id", "secondary proof")
+	third := h.capture(secondary, "whoami", "secondary verification")
+	if r := h.run("bind_finding_evidence", map[string]any{"finding_id": primary, "evidence_id": first, "role": "proof"}); r.IsError {
+		t.Fatalf("bind primary: %s", r.Content)
+	}
+	for _, in := range []map[string]any{
+		{"finding_id": secondary, "evidence_id": second, "role": "proof"},
+		{"finding_id": secondary, "evidence_id": third, "role": "verification"},
+	} {
+		if r := h.run("bind_finding_evidence", in); r.IsError {
+			t.Fatalf("bind secondary: %s", r.Content)
+		}
+	}
+	if r := h.run("merge_findings", map[string]any{"finding_ids": []int64{primary, secondary}, "primary_id": primary}); r.IsError {
+		t.Fatalf("merge_findings: %s", r.Content)
+	}
+
+	bound, err := h.s.ListFindingEvidence(h.ctx, primary)
+	if err != nil {
+		t.Fatalf("ListFindingEvidence: %v", err)
+	}
+	var got []string
+	for _, b := range bound {
+		got = append(got, b.EvidenceID)
+	}
+	if want := []string{first, second, third}; !slices.Equal(got, want) {
+		t.Errorf("kept finding holds %v, want %v in the merged finding's order", got, want)
+	}
+	if left, err := h.s.ListFindingEvidence(h.ctx, secondary); err != nil || len(left) != 0 {
+		t.Errorf("merged finding holds %v, err = %v, want none", left, err)
+	}
+}
+
+// TestBindFindingEvidenceWaitsOutAMerge: a merge that commits between the
+// tool's read of the finding and this insert cannot leave the capture on the
+// merged finding. The insert waits for the merge, inserts nothing, and the
+// error names the finding the merge kept.
+func TestBindFindingEvidenceWaitsOutAMerge(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	primary, _ := h.lead("primary")
+	secondary, _ := h.lead("secondary")
+	evidenceID := h.capture(0, "id", "reproduced the match")
+
+	tx, err := h.s.BeginTx(h.ctx, nil)
+	if err != nil {
+		t.Fatalf("BeginTx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(h.ctx,
+		`SELECT id FROM findings WHERE id = ANY($1) ORDER BY id FOR UPDATE`, []int64{primary, secondary}); err != nil {
+		t.Fatalf("lock the findings: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- h.s.BindFindingEvidence(h.ctx, h.task, secondary, evidenceID, "proof", 0) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the bind returned %v while the merge held the finding, want it waiting", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	if _, err := tx.ExecContext(h.ctx,
+		`UPDATE findings SET merged_into = $1, status = $2 WHERE id = $3`, primary, FindingStatusDuplicate, secondary); err != nil {
+		t.Fatalf("mark the secondary merged: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	select {
+	case err := <-done:
+		var merged tools.FindingMergedError
+		if !errors.As(err, &merged) || merged.MergedInto != primary {
+			t.Fatalf("bind after the merge = %v, want it refused as merged into %d", err, primary)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the bind was still waiting after the merge committed")
+	}
+	if bound, _ := h.s.ListFindingEvidence(h.ctx, secondary); len(bound) != 0 {
+		t.Errorf("merged finding holds %v, want none", bound)
+	}
+	if bound, _ := h.s.ListFindingEvidence(h.ctx, primary); len(bound) != 0 {
+		t.Errorf("the capture landed on finding %d without a merge of it, want it refused", primary)
 	}
 }
 
