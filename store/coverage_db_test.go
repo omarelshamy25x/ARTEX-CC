@@ -204,7 +204,7 @@ func TestDiscoveryChecklistKeepsMissingEvidenceGap(t *testing.T) {
 	t.Parallel()
 	s, mock := newRegexpMockStore(t)
 	reg := tools.NewRegistry()
-	tools.RegisterScopeTools(reg, s, 1)
+	tools.RegisterScopeTools(reg, s, 1, 1)
 	tool, _ := reg.Lookup("record_coverage")
 
 	mock.ExpectBegin()

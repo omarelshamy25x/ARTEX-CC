@@ -28,7 +28,7 @@ func SessionTools() []tools.Tool {
 func Catalog() []CatalogEntry {
 	reg := tools.NewRegistry()
 	tools.RegisterAll(reg, nil, 0, 0)
-	tools.RegisterEvidenceTools(reg, nil, nil, 0, tools.ExecConfig{}, nil)
+	tools.RegisterEvidenceTools(reg, nil, nil, 0, 0, tools.ExecConfig{}, nil)
 	all := append(reg.Tools(), SessionTools()...)
 
 	proxyReg := tools.NewRegistry()

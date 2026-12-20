@@ -755,8 +755,9 @@ func shellQuote(s string) string {
 
 var (
 	urlTarget      = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s'"<>|;&()]+`)
-	ipv4Target     = regexp.MustCompile(`(?:^|[^\w.])((?:0[xX][0-9a-fA-F]+|\d+)(?:\.(?:0[xX][0-9a-fA-F]+|\d+)){3})(?:/(\d{1,2})|-(\d{1,3}))?`)
+	ipv4Target     = regexp.MustCompile(`(?:^|[^\w.])((?:0[xX][0-9a-fA-F]+|\d+)(?:\.(?:0[xX][0-9a-fA-F]+|\d+)){3})(?:/(\d{1,2})|-(\d{1,3}(?:\.\d{1,3}){3}|\d{1,3}))?`)
 	ipv4PortTarget = regexp.MustCompile(`(?:^|[^\w.:/\\-])((?:0[xX][0-9a-fA-F]+|\d+)(?:\.(?:0[xX][0-9a-fA-F]+|\d+)){0,2}):(\d{1,5})`)
+	urlHostChars   = regexp.MustCompile(`^[A-Za-z0-9._%:-]+$`)
 	hostPortTarget = regexp.MustCompile(`(?i)(?:^|[^\w.@/-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]|localhost):(\d{1,5})\b`)
 	portSuffix     = regexp.MustCompile(`^:(\d{1,5})(?:$|[^\w.:])`)
 	socketConnect  = regexp.MustCompile(`\b(?:connect|connect_ex|create_connection)\(\s*\(\s*['"]([^'"\s]+)['"]\s*,`)
@@ -772,26 +773,49 @@ var bindFlags = []string{"-b", "--bind", "--bind-address", "-l", "--listen", "--
 const maxBindFlagLookBack = 64
 
 // shellCommand is a Bash command the gate checks, with the command lines
-// nested in it, the workspace scripts it runs, the targets of the config
-// files it names and all the targets it names, found once for both the
-// target and the risk check. reads counts the files the gate tried to read
-// for it, and tooManyReads is set when one more was wanted past
-// maxGateReads; hostsLimited is set when its ssh config, nested command
-// lines or brace expansions go past what the gate follows, and stdinUnread
-// when a shell in it reads a script on standard input that the gate cannot
-// see. cfg is the state of the config files and config command lines read
-// for the whole command, shared with the command lines those run.
+// nested in it, the scripts it runs, the targets of the config files it
+// names and all the targets it names, found once for both the target and
+// the risk check. reads counts the files the gate tried to read for it and
+// readBytes the script text it scans, and tooManyReads is set when one more
+// file was wanted past maxGateReads or the scripts hold more than
+// maxGateBytes;
+// hostsLimited is set when its ssh config, nested command lines, wrappers
+// or brace expansions go past what the gate follows; unbalanced when a
+// command line leaves a quote, substitution or heredoc open; manySegments
+// when one holds more than maxSegments commands; stdinUnread when a shell,
+// an interpreter, xargs running a network tool or a list option such as
+// nmap -iL reads input the gate cannot see; substUnread when a shell or eval
+// runs a command line built from a substitution; unknownHost when a network
+// tool is given a host the gate cannot know before the command runs;
+// unreadConfig when a program reads commands or options from a source the
+// gate does not check; and unreadScript names a script it runs that the
+// gate cannot read. stdinCode is the text interpreters such as python3 read
+// on standard input. cfg is the state of the config files and config
+// command lines read for the whole command, shared with the command lines
+// those run. err is set when ctx ended before the check did.
 type shellCommand struct {
+	ctx           context.Context
 	cmd           string
 	ws            Workspace
+	cache         *gateCache
 	lines         []string
+	stdinCode     []string
 	scripts       []gateScript
 	cfgTargets    []string
 	found         []string
 	reads         int
+	readBytes     int
+	system        map[string]bool
 	tooManyReads  bool
 	hostsLimited  bool
+	unbalanced    bool
+	manySegments  bool
 	stdinUnread   bool
+	substUnread   bool
+	unknownHost   bool
+	unreadConfig  bool
+	unreadScript  string
+	err           error
 	cfgUnreadable string
 	cfgLines      []string
 	depth         int
@@ -850,35 +874,49 @@ var (
 	awsAliasFormat   = configFormat{"aws alias", parseAWSAlias}
 )
 
-func newShellCommand(cmd string, ws Workspace) shellCommand {
-	c := shellCommand{cmd: cmd, ws: ws}
-	c.lines = c.commandLines()
-	c.scripts = c.executedScripts()
-	c.cfgTargets = c.configFileTargets()
-	c.found = c.findTargets()
+func newShellCommand(ctx context.Context, cmd string, ws Workspace) shellCommand {
+	c := shellCommand{ctx: ctx, cmd: cmd, ws: ws, cache: newGateCache()}
+	c.cache.ctx = ctx
+	for _, step := range []func(){
+		func() { c.lines = c.commandLines() },
+		func() { c.scripts = c.executedScripts() },
+		func() { c.cfgTargets = c.configFileTargets() },
+		func() { c.found = c.findTargets() },
+	} {
+		if c.err = ctx.Err(); c.err != nil {
+			return c
+		}
+		step()
+	}
+	c.err = ctx.Err()
 	return c
 }
 
 // targets lists the distinct network targets a shell command names: the
-// host of each URL, IPv4 addresses in any form inet_aton reads, both ends
-// of IPv4 CIDRs and of last-octet ranges (10.0.0.1-50), the host of
-// host:port, an unspecified address a client connects to as loopback, the
-// bare host names given to network tools such as nmap, dig and ssh, the
-// remote operands of scp, sftp and rsync, and the hosts in the ssh config
-// files they load, in the command and in the workspace scripts it runs. A
-// bare word elsewhere is not read as a target, since a file name such as
-// x.py is a valid one. This sees only what the command and its scripts
-// declare; a program can still connect to a host it was not given. It stops collecting past maxScopeTargets, so a
+// host of each URL, IPv4 addresses in any form inet_aton reads, IPv4 CIDR
+// blocks and ranges (10.0.0.1-50), which the scope must cover whole, the
+// host of host:port, an unspecified address a client connects to as
+// loopback, the bare host names given to network tools such as nmap, dig
+// and ssh, in nmap's target syntax, the remote operands of scp, sftp and
+// rsync, and the hosts in the ssh config files they load, in the command
+// and in the scripts it runs. A bare word elsewhere is not read as a
+// target, since a file name such as x.py is a valid one. This sees only
+// what the command and its scripts declare; a program can still connect to
+// a host it was not given. It stops collecting past maxScopeTargets, so a
 // longer list means more than the gate checks.
 func (c shellCommand) targets() []string {
 	return c.found
 }
 
 func (c *shellCommand) findTargets() []string {
-	var out []string
+	var out, varTargets []string
 	seen := map[string]bool{}
 	add := func(t string) {
 		t = strings.ToLower(strings.TrimSuffix(t, "."))
+		if strings.Contains(t, "$") {
+			varTargets = append(varTargets, t)
+			return
+		}
 		if a, ok := parseIPv4(t); ok {
 			t = a.String()
 		}
@@ -891,9 +929,11 @@ func (c *shellCommand) findTargets() []string {
 		seen[t] = true
 		out = append(out, t)
 	}
-	hosts := hostScan{ws: c.ws, add: func(t string) { add(connectHost(t)) }, read: func(path string) ([]byte, bool) {
-		return c.readFile(path, false)
-	}}
+	read := func(path string) ([]byte, bool) {
+		data, err := c.readFile(path)
+		return data, err == nil
+	}
+	hosts := hostScan{ctx: c.ctx, cache: c.cache, ws: c.ws, top: c.cmd, add: func(t string) { add(connectHost(t)) }, read: read, systemScript: func(p string) bool { return c.system[p] }, budget: c.countScript}
 	// A host:port in the text naming an own proxy is held until hostScan has
 	// read the command, and then counts unless it is written as the value
 	// of an option or variable hostScan read as a proxy.
@@ -902,8 +942,17 @@ func (c *shellCommand) findTargets() []string {
 		held = append(held, heldTarget{s, at, host})
 	}
 	for _, l := range c.lines {
+		if c.ctx.Err() != nil {
+			return out
+		}
 		extractTargets(l, c.ws, add, hold)
-		extractTargets(unquotedCommand(l), c.ws, add, hold)
+		if c.ctx.Err() != nil {
+			return out
+		}
+		extractTargets(unquotedCommand(c.cache, l), c.ws, add, hold)
+	}
+	if c.ctx.Err() != nil {
+		return out
 	}
 	hosts.command(c.cmd)
 	for _, t := range c.cfgTargets {
@@ -911,23 +960,105 @@ func (c *shellCommand) findTargets() []string {
 	}
 	for _, l := range c.cfgLines {
 		extractTargets(l, c.ws, add, hold)
-		extractTargets(unquotedCommand(l), c.ws, add, hold)
+		extractTargets(unquotedCommand(c.cache, l), c.ws, add, hold)
 		hosts.command(l)
 	}
+	// The literal reading may take an own proxy given as a proxy for some
+	// other operand; it counts only when the command gives none as one.
+	var literalOwn []string
+	literalTarget := func(t string) {
+		if c.ws.proxyHost(t) {
+			literalOwn = append(literalOwn, t)
+			return
+		}
+		add(t)
+	}
+	literalAdd := func(t string) { literalTarget(connectHost(t)) }
+	literal := hostScan{ctx: c.ctx, cache: c.cache, ws: c.ws, top: c.cmd, add: literalAdd, quiet: true, literal: true, read: func(string) ([]byte, bool) { return nil, false }}
+	scanLiteral := func(text string) {
+		if c.ctx.Err() != nil {
+			return
+		}
+		t := literalText(text)
+		extractTargets(t, c.ws, literalTarget, hold)
+		if c.ctx.Err() != nil {
+			return
+		}
+		for _, m := range bareURLHost.FindAllStringSubmatch(t, -1) {
+			if !c.ws.ownProxy(m[1], m[2]) {
+				hostWord(m[1], literalAdd)
+			}
+		}
+		literal.command(t)
+	}
+	scanLiteral(c.cmd)
 	for _, s := range c.scripts {
+		if c.ctx.Err() != nil {
+			return out
+		}
 		extractTargets(s.text, c.ws, add, hold)
-		extractTargets(unquotedCommand(s.text), c.ws, add, hold)
-		hosts.command(s.text)
+		parsed := s.text
+		if s.shell {
+			parsed = s.raw
+			scanLiteral(s.text)
+		} else {
+			for _, m := range spawnLine.FindAllStringSubmatch(s.text, -1) {
+				hosts.command(m[1])
+			}
+		}
+		extractTargets(unquotedCommand(c.cache, parsed), c.ws, add, hold)
+		hosts.quiet = !s.shell
+		hosts.args = s.args
+		hosts.command(parsed)
+		hosts.args = nil
 	}
 	for _, h := range held {
-		if !proxyAt(h.text, h.at, hosts.proxies) {
+		if !proxyAt(h.text, h.at, hosts.proxies) && !proxyAt(h.text, h.at, literal.proxies) {
 			add(connectHost(h.host))
 		}
 	}
+	if len(hosts.proxies) == 0 {
+		for _, t := range literalOwn {
+			add(t)
+		}
+	}
 	hosts.canonicalHosts()
+	for _, t := range varTargets {
+		if !hosts.varHosts[t] && !seen[t] && len(out) <= maxScopeTargets {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
 	c.hostsLimited = c.hostsLimited || hosts.limited
+	c.manySegments = c.manySegments || hosts.many
+	c.stdinUnread = c.stdinUnread || hosts.stdinUnread
+	c.substUnread = c.substUnread || hosts.substUnread
+	c.unknownHost = hosts.unknownHost
+	c.unreadConfig = hosts.unreadConfig
 	return out
 }
+
+// bareURLHost matches the host and port after :// with or without a scheme
+// before it, which the literal reading may have split off.
+var bareURLHost = regexp.MustCompile(`://(?:[^\s/?#@]*@)?([^\s/?#:]+)(?::(\d+))?`)
+
+// spawnLine matches a command an expect script runs with spawn, exec or
+// system, or their exp_ and :: forms, at the start of a line, after a ; or
+// inside [ ] or { }, past spawn's own options, up to the end of the Tcl
+// command.
+var spawnLine = regexp.MustCompile(`(?m)(?:^|[;\[{])[ \t]*(?:::)?(?:spawn|exec|system|exp_spawn|exp_system)[ \t]+(?:-(?:noecho|console|nottycopy|nottyinit|pty)[ \t]+)*([^\n;\]}]*)`)
+
+// literalText is s read without the shell's grammar, so that what a shell
+// command or script names counts even where the gate's parser reads it
+// otherwise than the shell does: line continuations joined, quotes and
+// backslashes removed, comment, redirection, expansion and backtick marks
+// made spaces and parentheses made separators, so comments, heredoc bodies
+// and substitutions read as plain command lines.
+func literalText(s string) string {
+	return literalMarks.Replace(strings.ReplaceAll(s, "\\\n", ""))
+}
+
+var literalMarks = strings.NewReplacer("'", "", `"`, "", `\`, "", "#", " ", "<", " ", ">", " ", "$", " ", "`", " ", "(", ";", ")", ";", "{", " ", "}", " ")
 
 // heldTarget is a host in text, at its offset, that names an own proxy.
 type heldTarget struct {
@@ -1011,10 +1142,13 @@ func proxyAt(s string, at int, uses map[proxyUse]bool) bool {
 // is loopback, where Linux connects it. An address with a leading-zero part
 // is skipped too: in text it is more often a version or a padded number
 // than an octal address, while hex and the hosts network tools are given
-// are read as inet_aton does. It does not inspect config files.
+// are read as inet_aton does. A URL of a network scheme with one to three
+// slashes after its colon is read as curl reads it, as in http:/evil.com.
+// It does not inspect config files.
 func extractTargets(s string, ws Workspace, add func(string), hold func(s string, at int, host string)) {
+	s = urlForm(s)
 	var ownURLs [][2]int
-	for _, loc := range urlTarget.FindAllStringIndex(s, -1) {
+	for _, loc := range findIf(strings.Contains(s, "://"), urlTarget, s) {
 		m := s[loc[0]:loc[1]]
 		h, port, ok := urlHostPort(m)
 		switch {
@@ -1034,10 +1168,20 @@ func extractTargets(s string, ws Workspace, add func(string), hold func(s string
 		return true
 	}
 	inOwnURL := inSpans(ownURLs)
-	for _, loc := range ipv4Target.FindAllStringSubmatchIndex(s, -1) {
-		end := loc[1]
-		if end < len(s) && (s[end] == '.' || s[end] == '_' || isAlnum(s[end])) || loc[2] > 0 && s[loc[2]-1] == '%' {
+	// An expression runs only over text that can hold a match, which spares
+	// long text without one its cost.
+	dots, colons := strings.Contains(s, "."), strings.Contains(s, ":")
+	for _, loc := range findIf(dots, ipv4Target, s) {
+		if loc[2] > 0 && s[loc[2]-1] == '%' {
 			continue
+		}
+		end := loc[1]
+		if end < len(s) && (s[end] == '.' || s[end] == '_' || isAlnum(s[end])) {
+			if loc[4] < 0 || loc[3] == len(s) || s[loc[3]] != '/' {
+				continue
+			}
+			loc[1], loc[4], loc[5] = loc[3], -1, -1
+			end = loc[1]
 		}
 		m := make([]string, 4)
 		for i := range m {
@@ -1049,7 +1193,18 @@ func extractTargets(s string, ws Workspace, add func(string), hold func(s string
 		if !ok || octalPart(m[1]) || inOwnURL(loc[2]) {
 			continue
 		}
+		// A /bits after an address in a path or URL, as in /dev/tcp/10.0.0.1/22
+		// or http://10.0.0.1/1, is no prefix length.
+		inPath := loc[2] > 0 && s[loc[2]-1] == '/' || loc[1] < len(s) && s[loc[1]] == '/'
+		if dev := s[:loc[2]]; inPath && (strings.HasSuffix(dev, "/dev/tcp/") || strings.HasSuffix(dev, "/dev/udp/")) {
+			port := strings.TrimPrefix(s[loc[1]:], "/")
+			if ws.ownProxy(m[1], port[:len(port)-len(strings.TrimLeft(port, "0123456789"))]) {
+				continue
+			}
+		}
 		switch {
+		case m[2] != "" && inPath:
+			add(a.String())
 		case m[2] != "":
 			bits, _ := strconv.Atoi(m[2])
 			p, err := a.Prefix(bits)
@@ -1057,16 +1212,19 @@ func extractTargets(s string, ws Workspace, add func(string), hold func(s string
 				add(a.String())
 				continue
 			}
-			add(p.Addr().String())
-			add(lastAddr(p).String())
+			add(prefixTarget(p))
 		case m[3] != "":
-			add(a.String())
-			last, err := strconv.Atoi(m[3])
-			if err == nil && last <= 255 {
+			hi, err := netip.ParseAddr(m[3])
+			if last, aerr := strconv.Atoi(m[3]); err != nil && aerr == nil && last <= 255 {
 				b := a.As4()
 				b[3] = byte(last)
-				add(netip.AddrFrom4(b).String())
+				hi, err = netip.AddrFrom4(b), nil
 			}
+			if err != nil {
+				add(a.String())
+				continue
+			}
+			add(rangeTarget(a, hi))
 		case held(m[1], portPrefix(s[end:]), loc[2]):
 		case a.IsUnspecified() && unspecifiedConnect(s, loc[2], end):
 			add(connectHost(m[1]))
@@ -1075,7 +1233,7 @@ func extractTargets(s string, ws Workspace, add func(string), hold func(s string
 		}
 	}
 	inOwnURL = inSpans(ownURLs)
-	for _, loc := range ipv4PortTarget.FindAllStringSubmatchIndex(s, -1) {
+	for _, loc := range findIf(colons, ipv4PortTarget, s) {
 		if end := loc[1]; end < len(s) && (s[end] == '.' || s[end] == ':' || s[end] == '_' || isAlnum(s[end])) {
 			continue
 		}
@@ -1088,7 +1246,7 @@ func extractTargets(s string, ws Workspace, add func(string), hold func(s string
 		add(a.String())
 	}
 	inOwnURL = inSpans(ownURLs)
-	for _, loc := range hostPortTarget.FindAllStringSubmatchIndex(s, -1) {
+	for _, loc := range findIf(colons, hostPortTarget, s) {
 		h, p := s[loc[2]:loc[3]], s[loc[4]:loc[5]]
 		if port, err := strconv.Atoi(p); err == nil && port > 0 && port <= 65535 && !inOwnURL(loc[2]) && !held(h, p, loc[2]) {
 			add(h)
@@ -1097,6 +1255,15 @@ func extractTargets(s string, ws Workspace, add func(string), hold func(s string
 	for _, m := range socketConnect.FindAllStringSubmatch(s, -1) {
 		hostWord(m[1], func(h string) { add(connectHost(h)) })
 	}
+}
+
+// findIf is the indexes of re's matches in s and their submatches, or
+// none when has is false.
+func findIf(has bool, re *regexp.Regexp, s string) [][]int {
+	if !has {
+		return nil
+	}
+	return re.FindAllStringSubmatchIndex(s, -1)
 }
 
 // unspecifiedConnect reports whether the unspecified address at
@@ -1202,6 +1369,84 @@ func connectHost(h string) string {
 	return "::1"
 }
 
+// urlSlashes matches the scheme of a URL curl reaches over the network and
+// the one to three slashes curl takes after its colon, as in http:/host or
+// http:///host, and netScheme such a scheme alone.
+var (
+	urlSlashes = regexp.MustCompile(`(?i)\b(` + netSchemes + `):/{1,3}`)
+	netScheme  = regexp.MustCompile(`(?i)^(` + netSchemes + `)$`)
+)
+
+const netSchemes = `dict|ftps?|gophers?|https?|imaps?|ldaps?|mqtts?|pop3s?|rtmp[est]?|rtmpt[es]|rtsp|scp|sftp|smbs?|smtps?|socks4a?|socks5h?|telnet|tftp|wss?`
+
+// urlForm is s with each URL of a network scheme written with the two
+// slashes the gate's readers split on, as curl reads one to three.
+func urlForm(s string) string {
+	if !strings.Contains(s, ":/") {
+		return s
+	}
+	return urlSlashes.ReplaceAllString(s, "${1}://")
+}
+
+// schemeStart matches a value that starts with a URL scheme of two or more
+// characters, a drive letter being none, and one to three slashes after its
+// colon.
+var schemeStart = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]+):/{1,3}`)
+
+// urlValue is v, a value given as a URL or a proxy, in urlForm, and with
+// whatever scheme it starts with written with two slashes, as curl reads
+// one to three for any scheme; file:/ paths are left as they are.
+func urlValue(v string) string {
+	v = urlForm(v)
+	if m := schemeStart.FindStringSubmatchIndex(v); m != nil && !strings.EqualFold(v[m[2]:m[3]], "file") {
+		return v[:m[3]] + "://" + v[m[1]:]
+	}
+	return v
+}
+
+// noHost reports whether u, a URL in urlValue's form, has no host, which
+// curl reads in place of one from what follows: with any, for every scheme
+// but file, else for a network scheme.
+func noHost(u string, any bool) bool {
+	scheme, rest, ok := strings.Cut(u, "://")
+	if !ok || strings.EqualFold(scheme, "file") || !any && !netScheme.MatchString(scheme) {
+		return false
+	}
+	a := authority(rest)
+	return a[strings.LastIndexByte(a, '@')+1:] == ""
+}
+
+// urlHosts is the host of a URL as url.Parse reads it and as the text
+// between :// and the first /, ? or #, past the last @ and minus a port,
+// reads it, which is how a client such as curl may still connect when
+// url.Parse rejects the URL, as for a bad escape in its path; both when
+// they differ, when that text holds only characters a host name or address
+// does, not shell syntax the unquoted command resolves. Without ://, the
+// text is host[:port].
+func urlHosts(m string) []string {
+	var out []string
+	if u, err := url.Parse(m); err == nil && u.Hostname() != "" {
+		out = append(out, u.Hostname())
+	}
+	rest := m
+	if _, r, ok := strings.Cut(m, "://"); ok {
+		rest = r
+	}
+	rest = authority(rest)
+	if i := strings.LastIndexByte(rest, '@'); i >= 0 {
+		rest = rest[i+1:]
+	}
+	if v6, ok := strings.CutPrefix(rest, "["); ok {
+		rest, _, _ = strings.Cut(v6, "]")
+	} else {
+		rest, _, _ = strings.Cut(rest, ":")
+	}
+	if urlHostChars.MatchString(rest) && !slices.Contains(out, rest) {
+		out = append(out, rest)
+	}
+	return out
+}
+
 // urlHostPort is the host and port of the URL m. When url.Parse refuses m,
 // as it does a % escape in the host (http://%31%32%37.0.0.1/), a stray % in
 // the path or a ^ or \ in the userinfo, all of which curl accepts, they are
@@ -1277,6 +1522,17 @@ func (ws Workspace) ownProxy(host, port string) bool {
 	return false
 }
 
+// proxyHost reports whether h is the host of one of ws.Proxies, as
+// ownProxy reads it with that proxy's port.
+func (ws Workspace) proxyHost(h string) bool {
+	for _, p := range ws.Proxies {
+		if _, port, err := net.SplitHostPort(p); err == nil && ws.ownProxy(h, port) {
+			return true
+		}
+	}
+	return false
+}
+
 // octalPart reports whether a part of the dotted address s is written with
 // a leading zero and no 0x, which inet_aton reads as octal.
 func octalPart(s string) bool {
@@ -1290,17 +1546,6 @@ func octalPart(s string) bool {
 
 func isAlnum(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-}
-
-func lastAddr(p netip.Prefix) netip.Addr {
-	b := p.Masked().Addr().As4()
-	host := 32 - p.Bits()
-	for i := 3; i >= 0 && host > 0; i-- {
-		n := min(host, 8)
-		b[i] |= byte(1<<n - 1)
-		host -= n
-	}
-	return netip.AddrFrom4(b)
 }
 
 const maxConfigFileSize = 1 << 20
@@ -1328,7 +1573,15 @@ type configScan struct {
 	// the aws CLI expands only what its environment holds.
 	unexported, exported map[string]bool
 	exportAll            bool
+	// text counts the raw word text the scan has read, which nested
+	// substitutions repeat, and limited is set past maxConfigScanText.
+	text    int
+	limited bool
 }
+
+// maxConfigScanText bounds the raw word text one command's config scan
+// reads; past it the gate blocks.
+const maxConfigScanText = 4 << 20
 
 // configValue is a word that gives the variable name a value: the word as
 // written, and the text before the value in what it expands to, such as
@@ -1346,15 +1599,20 @@ func (s *configScan) add(v configValue) {
 
 // segment gathers what seg adds.
 func (s *configScan) segment(seg segment) {
+	for _, w := range seg.raw {
+		s.text += len(w)
+	}
+	if s.limited = s.limited || s.text > maxConfigScanText; s.limited {
+		return
+	}
 	kube, aws, helm := false, false, false
-	for words := seg.words; len(words) > 0; {
-		prog, args := simpleCommand(words)
-		for _, n := range commandNames(prog) {
+	cmds, _ := commands(seg.words)
+	for _, cm := range cmds {
+		for _, n := range commandNames(cm.prog) {
 			kube = kube || configTools[n] == "kube"
 			aws = aws || configTools[n] == "aws"
 			helm = helm || n == "helm"
 		}
-		words = wrapped(prog, args)
 	}
 	for _, w := range seg.words {
 		for _, t := range strings.FieldsFunc(w, func(r rune) bool {
@@ -1408,7 +1666,8 @@ func (s *configScan) segment(seg segment) {
 			// or su -c runs, which the tokenizer does not split.
 			if text := strings.TrimPrefix(strings.TrimPrefix(p, "--split-string="), "-S"); strings.ContainsAny(text, " \t\n") && s.depth < maxHostScanNesting {
 				s.depth++
-				for _, inner := range shellPipeline(text) {
+				inner, _ := shellPipeline(text)
+				for _, inner := range inner {
 					s.segment(inner)
 				}
 				s.depth--
@@ -1571,6 +1830,9 @@ var writeOperator = regexp.MustCompile(`(?:^|[^<>&|])[0-9]*(>\||>&|&>>?|<>|>>?)[
 // textWrites gathers, as write values, the files text writes through the
 // operators writeOperator finds, but not a >& onto a descriptor.
 func (s *configScan) textWrites(text string) {
+	if !strings.Contains(text, ">") {
+		return
+	}
 	for _, m := range writeOperator.FindAllStringSubmatch(text, -1) {
 		if m[1] == ">&" && strings.Trim(m[2], "0123456789") == "" || m[2] == "-" {
 			continue
@@ -2006,7 +2268,9 @@ func (c *shellCommand) configFileTargets() []string {
 		f, cached := c.cfg.files[key]
 		if !cached {
 			var data []byte
-			data, f.ok = c.readFile(path, false)
+			var err error
+			data, err = c.readFile(path)
+			f.ok = err == nil
 			if f.ok {
 				f.refs, f.err = format.parse(data)
 			}
@@ -2073,12 +2337,23 @@ func (c *shellCommand) configFileTargets() []string {
 	done := map[string]bool{}
 	for scanned := 0; ; {
 		for _, text := range texts[scanned:] {
-			for _, seg := range shellPipeline(text) {
+			if c.ctx.Err() != nil {
+				return targets
+			}
+			segs, _ := c.cache.parse(text, false)
+			for _, seg := range segs {
+				if c.ctx.Err() != nil {
+					return targets
+				}
 				s.segment(seg)
 			}
 			s.textWrites(text)
 		}
 		scanned = len(texts)
+		if s.limited {
+			c.hostsLimited = true
+			return targets
+		}
 		dirs = s.dirs(start, c.defaultHomes(), block)
 		homes = s.homes(c.defaultHomes(), dirs, block)
 		written, writtenDirs = s.written(homes, dirs, c.ws)
@@ -2207,19 +2482,26 @@ func (c *shellCommand) configCommand(line string) []string {
 		return nil
 	}
 	c.cfg.checked[key] = true
-	sub := shellCommand{cmd: line, ws: c.ws, depth: c.depth + 1, reads: c.reads, cfg: c.cfg}
+	sub := shellCommand{ctx: c.ctx, cmd: line, ws: c.ws, cache: c.cache, depth: c.depth + 1, reads: c.reads, readBytes: c.readBytes, cfg: c.cfg}
 	sub.lines = sub.commandLines()
 	sub.scripts = sub.executedScripts()
 	sub.cfgTargets = sub.configFileTargets()
-	c.reads = sub.reads
+	c.reads, c.readBytes = sub.reads, sub.readBytes
 	c.tooManyReads = c.tooManyReads || sub.tooManyReads
 	c.tooManyConfigCommands = c.tooManyConfigCommands || sub.tooManyConfigCommands
 	c.hostsLimited = c.hostsLimited || sub.hostsLimited
+	c.unbalanced = c.unbalanced || sub.unbalanced
+	c.manySegments = c.manySegments || sub.manySegments
 	c.stdinUnread = c.stdinUnread || sub.stdinUnread
+	c.substUnread = c.substUnread || sub.substUnread
+	if c.unreadScript == "" {
+		c.unreadScript = sub.unreadScript
+	}
 	if c.cfgUnreadable == "" {
 		c.cfgUnreadable = sub.cfgUnreadable
 	}
 	c.cfgLines = append(append(c.cfgLines, sub.lines...), sub.cfgLines...)
+	c.stdinCode = append(c.stdinCode, sub.stdinCode...)
 	c.scripts = append(c.scripts, sub.scripts...)
 	return sub.cfgTargets
 }
@@ -2230,8 +2512,10 @@ func (c *shellCommand) configCommand(line string) []string {
 // adds them to c.scripts and returns their text.
 func (c *shellCommand) configScripts(line, dir string, seen map[string]bool) []string {
 	var texts []string
-	for _, seg := range shellPipeline(line) {
-		for _, script := range scriptArgs(simpleCommand(seg.words)) {
+	segs, _ := c.cache.parse(line, false)
+	for _, seg := range segs {
+		files, _ := scriptArgs(simpleCommand(seg.words))
+		for _, script := range files {
 			paths := c.scriptPaths(script)
 			if !filepath.IsAbs(script) {
 				paths = append(paths, c.scriptPaths(filepath.Join(dir, script))...)
@@ -2241,11 +2525,14 @@ func (c *shellCommand) configScripts(line, dir string, seen map[string]bool) []s
 					continue
 				}
 				seen[p] = true
-				data, ok := c.readFile(p, true)
-				if !ok || slices.Contains(data, 0) {
+				data, err := c.readFile(p)
+				if err != nil || slices.Contains(data, 0) {
 					continue
 				}
-				text := scriptText(data)
+				text := scriptText(data, false)
+				if !c.countScript(text) {
+					return texts
+				}
 				c.scripts = append(c.scripts, gateScript{name: script, text: text})
 				texts = append(texts, text)
 			}
@@ -2301,8 +2588,12 @@ func parseAWSConfig(data []byte) (configRefs, error) {
 		switch strings.ToLower(key) {
 		case "endpoint_url":
 			if f := strings.Fields(value); len(f) > 0 {
+				// botocore splits a URL url.Parse refuses, such as one with
+				// a bad escape in its path, and still connects to its host.
 				if h, ok := kubeServerHost(f[0]); ok {
 					refs.targets = append(refs.targets, h)
+				} else if h, _, ok := urlHostPort(f[0]); ok {
+					refs.targets = append(refs.targets, connectHost(h))
 				}
 			}
 		case "credential_process":

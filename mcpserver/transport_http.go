@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"time"
 
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -24,11 +25,16 @@ func (s *Server) ServeHTTP(ctx context.Context, addr string, middleware ...func(
 	return s.Serve(ctx, ln, middleware...)
 }
 
+// readHeaderTimeout bounds how long a client may take to send a request's
+// headers, so one that never finishes them does not hold a connection
+// open; there is no write timeout, since responses stream.
+var readHeaderTimeout = 10 * time.Second
+
 // Serve runs the HTTP transport on ln until ctx is canceled. It takes
 // ownership of ln and closes it on return.
 func (s *Server) Serve(ctx context.Context, ln net.Listener, middleware ...func(http.Handler) http.Handler) error {
 	addr := ln.Addr().String()
-	httpSrv := &http.Server{Addr: addr}
+	httpSrv := &http.Server{Addr: addr, ReadHeaderTimeout: readHeaderTimeout}
 	streamable := s.StreamableHTTP(server.WithStreamableHTTPServer(httpSrv))
 	handler := s.ReleaseOnSessionEnd(streamable)
 	for _, m := range middleware {

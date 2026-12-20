@@ -14,6 +14,7 @@ import (
 type credStore struct {
 	tools.Store
 	creds      []tools.Credential
+	byTask     map[int64][]tools.Credential
 	unreadable int
 	err        error
 	calls      int
@@ -23,16 +24,28 @@ func (c *credStore) ListCredentials(context.Context, int64) ([]tools.Credential,
 	return c.creds, nil
 }
 
-func (c *credStore) CredentialPasswords(context.Context, int64) ([]string, int, error) {
+func (c *credStore) CredentialPasswords(_ context.Context, taskID int64) ([]string, int, error) {
 	c.calls++
 	if c.err != nil {
 		return nil, 0, c.err
 	}
+	creds := c.creds
+	if c.byTask != nil {
+		creds = c.byTask[taskID]
+	}
 	var out []string
-	for _, cr := range c.creds {
+	for _, cr := range creds {
 		out = append(out, cr.Password)
 	}
 	return out, c.unreadable, nil
+}
+
+func (c *credStore) Root(context.Context, int64) (string, string, error) {
+	return "staging app, admin login Tr0ub4dor&3", "Pentest app.example", nil
+}
+
+func (c *credStore) ListConstraints(context.Context, int64) ([]tools.Constraint, error) {
+	return []tools.Constraint{{ID: 1, Kind: "rule", Text: "do not change the password Tr0ub4dor&3"}}, nil
 }
 
 func (c *credStore) GetWrapup(context.Context, int64) (*tools.WrapupRows, error) {
@@ -47,10 +60,21 @@ func (c *credStore) ExportEngagementData(context.Context, int64) (*tools.Engagem
 	}, nil
 }
 
+func (c *credStore) GetEngagement(_ context.Context, id int64) (*tools.EngagementDetail, error) {
+	return &tools.EngagementDetail{EngagementSummary: tools.EngagementSummary{
+		ID: id, ExplorationID: id, Goal: "log in as admin with Correct-Horse-9, not Tr0ub4dor&3",
+	}}, nil
+}
+
 func callText(t *testing.T, srv *Server, name string) (string, bool) {
 	t.Helper()
+	return callTextArgs(t, srv, name, `{}`)
+}
+
+func callTextArgs(t *testing.T, srv *Server, name, args string) (string, bool) {
+	t.Helper()
 	resp := srv.MCPServer().HandleMessage(context.Background(), json.RawMessage(
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":{}}}`))
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":`+args+`}}`))
 	b, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +113,7 @@ func credServer(st tools.Store, opts ...Option) *Server {
 	tools.RegisterCredentialTools(reg, st, 1)
 	tools.RegisterExportTools(reg, st, 1, 1)
 	reg.Register(echoTool("echo_text", "logged in as alice with Tr0ub4dor&3, then GET /admin as bob, changeme", false))
-	reg.Register(echoTool("echo_json", `{"operating_mode":"m","note":"pw=Tr0ub4dor&3","path":"/admin","other":"xTr0ub4dor&3"}`, false))
+	reg.Register(echoTool("echo_json", `{"operating_mode":"m","note":"pw=Tr0ub4dor&3","path":"/admin","other":"xTr0ub4dor&3","Tr0ub4dor&3":1}`, false))
 	reg.Register(echoTool("echo_error", "login failed for Tr0ub4dor&3", true))
 	return New(reg, append([]Option{WithEngagement(st, 1, 1)}, opts...)...)
 }
@@ -114,7 +138,7 @@ func TestToolResultsMaskStoredPasswords(t *testing.T) {
 		isErr      bool
 	}{
 		{"echo_text", "logged in as alice with [REDACTED:credential], then GET /admin as bob, changeme", false},
-		{"echo_json", `{"operating_mode":"m","note":"pw=[REDACTED:credential]","path":"/admin","other":"xTr0ub4dor&3"}`, false},
+		{"echo_json", `{"operating_mode":"m","note":"pw=[REDACTED:credential]","path":"/admin","other":"xTr0ub4dor&3","[REDACTED:credential]":1}`, false},
 		{"echo_error", "login failed for [REDACTED:credential]", true},
 	}
 	for _, tc := range cases {
@@ -157,6 +181,133 @@ func TestToolResultsWithheldWhenPasswordsUnlisted(t *testing.T) {
 	got, isErr := callText(t, srv, "echo_text")
 	if !isErr || strings.Contains(got, "Tr0ub4dor") || !strings.Contains(got, "[redaction-skipped]") || !strings.Contains(got, "ARTEX_MCP_MASK_CREDENTIALS") {
 		t.Errorf("got %q (error %v), want the result withheld", got, isErr)
+	}
+}
+
+func TestToolResultsMaskedForTheEngagementTheCallStartedIn(t *testing.T) {
+	t.Parallel()
+	st := &credStore{byTask: map[int64][]tools.Credential{
+		1: {{ID: 1, Password: "Tr0ub4dor&3"}},
+		2: {{ID: 2, Password: "Correct-Horse-9"}},
+	}}
+	var srv *Server
+	reg := tools.NewRegistry()
+	reg.Register(tools.Tool{Name: "switched_mid_call", Run: func(context.Context, json.RawMessage) (tools.Result, error) {
+		srv.engMu.Lock()
+		srv.taskID, srv.explorationID = 2, 2
+		srv.engMu.Unlock()
+		return tools.Result{Content: "engagement 1 login: Tr0ub4dor&3"}, nil
+	}})
+	srv = New(reg, WithEngagement(st, 1, 1), WithMaskCredentials(true))
+	if got, _ := callText(t, srv, "switched_mid_call"); got != "engagement 1 login: [REDACTED:credential]" {
+		t.Errorf("got %q, want engagement 1's password masked", got)
+	}
+}
+
+func TestToolResultsMaskedForTheEngagementBeforeTheCallHook(t *testing.T) {
+	t.Parallel()
+	st := &credStore{byTask: map[int64][]tools.Credential{
+		1: {{ID: 1, Password: "Tr0ub4dor&3"}},
+		2: {{ID: 2, Password: "Correct-Horse-9"}},
+	}}
+	var srv *Server
+	hook := func(string) func() {
+		srv.engMu.Lock()
+		srv.taskID, srv.explorationID = 2, 2
+		srv.engMu.Unlock()
+		return func() {}
+	}
+	reg := tools.NewRegistry()
+	reg.Register(echoTool("echo_text", "engagement 1 login: Tr0ub4dor&3", false))
+	srv = New(reg, WithEngagement(st, 1, 1), WithMaskCredentials(true), WithToolCallHook(hook))
+	if got, _ := callText(t, srv, "echo_text"); got != "engagement 1 login: [REDACTED:credential]" {
+		t.Errorf("got %q, want engagement 1's password masked", got)
+	}
+}
+
+func TestSwitchEngagementMaskedWithBothEngagementsPasswords(t *testing.T) {
+	t.Parallel()
+	st := &credStore{byTask: map[int64][]tools.Credential{
+		1: {{ID: 1, Password: "Tr0ub4dor&3"}},
+		2: {{ID: 2, Password: "Correct-Horse-9"}},
+	}}
+	srv := New(tools.NewRegistry(), WithEngagement(st, 1, 1), WithMaskCredentials(true))
+	got, isErr := callTextArgs(t, srv, "switch_engagement", `{"task_id":2}`)
+	want := "switched to engagement 2 (exploration 2): log in as admin with [REDACTED:credential], not [REDACTED:credential]"
+	if got != want || isErr {
+		t.Errorf("got %q (error %v), want %q", got, isErr, want)
+	}
+}
+
+func TestSwitchEngagementMaskedForTheEngagementItSwitchedTo(t *testing.T) {
+	t.Parallel()
+	st := &credStore{byTask: map[int64][]tools.Credential{
+		1: {{ID: 1, Password: "Tr0ub4dor&3"}},
+		2: {{ID: 2, Password: "Correct-Horse-9"}},
+		3: {{ID: 3, Password: "Battery-Staple-7"}},
+	}}
+	var srv *Server
+	otherSession := func(name string, _ json.RawMessage) {
+		if name == "switch_engagement" {
+			srv.engMu.Lock()
+			srv.taskID, srv.explorationID = 3, 3
+			srv.engMu.Unlock()
+		}
+	}
+	srv = New(tools.NewRegistry(), WithEngagement(st, 1, 1), WithMaskCredentials(true), WithNotifier(otherSession))
+	got, _ := callTextArgs(t, srv, "switch_engagement", `{"task_id":2}`)
+	if strings.Contains(got, "Correct-Horse-9") || strings.Contains(got, "Tr0ub4dor") {
+		t.Errorf("got %q, want engagement 2's and engagement 1's passwords masked", got)
+	}
+}
+
+func readEngagement(t *testing.T, srv *Server) (text, errMsg string) {
+	t.Helper()
+	resp := srv.MCPServer().HandleMessage(context.Background(), json.RawMessage(
+		`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"artex://engagement"}}`))
+	b, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Result struct {
+			Contents []struct {
+				Text string `json:"text"`
+			} `json:"contents"`
+		} `json:"result"`
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Error.Message != "" {
+		return "", out.Error.Message
+	}
+	if len(out.Result.Contents) == 0 {
+		t.Fatalf("no contents in %s", b)
+	}
+	return out.Result.Contents[0].Text, ""
+}
+
+func TestEngagementResourceMasksStoredPasswords(t *testing.T) {
+	t.Parallel()
+	got, errMsg := readEngagement(t, credServer(&credStore{creds: testCreds}))
+	if errMsg != "" || strings.Count(got, "Tr0ub4dor&3") != 2 {
+		t.Errorf("masking off: got %q (error %q), want the passwords shown", got, errMsg)
+	}
+
+	got, errMsg = readEngagement(t, credServer(&credStore{creds: testCreds}, WithMaskCredentials(true)))
+	if errMsg != "" || strings.Contains(got, "Tr0ub4dor") ||
+		!strings.Contains(got, "Description: staging app, admin login [REDACTED:credential]") ||
+		!strings.Contains(got, "- [rule] do not change the password [REDACTED:credential]") {
+		t.Errorf("masking on: got %q (error %q)", got, errMsg)
+	}
+
+	got, errMsg = readEngagement(t, credServer(&credStore{err: errors.New("db down")}, WithMaskCredentials(true)))
+	if got != "" || !strings.Contains(errMsg, "ARTEX_MCP_MASK_CREDENTIALS") {
+		t.Errorf("passwords unlisted: got %q (error %q), want the resource withheld", got, errMsg)
 	}
 }
 

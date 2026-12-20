@@ -81,10 +81,10 @@ func TestAddIntentsSkipsDuplicates(t *testing.T) {
 		t.Errorf("payload = %v, want asset_ids", n.Payload)
 	}
 
-	if _, err := s.ClaimIntent(ctx, res.IDs[0], "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, res.IDs[0], "sess-a", time.Hour); err != nil {
 		t.Fatalf("ClaimIntent: %v", err)
 	}
-	if err := s.UpdateNodeFields(ctx, res.IDs[3], "done", nil); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, res.IDs[3], "done", nil); err != nil {
 		t.Fatalf("UpdateNodeFields: %v", err)
 	}
 	fact, err := s.AddNode(ctx, expID, KindFact, map[string]any{"summary": "login form found"}, 5, "confirmed", "worker", nil)
@@ -137,10 +137,10 @@ func TestAddIntentsListsOpenIntents(t *testing.T) {
 		t.Fatalf("AddIntents: %v", err)
 	}
 	low, held, lapsed, high := first.IDs[0], first.IDs[1], first.IDs[2], first.IDs[3]
-	if _, err := s.ClaimIntent(ctx, held, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, held, "sess-a", time.Hour); err != nil {
 		t.Fatalf("ClaimIntent: %v", err)
 	}
-	if _, err := s.ClaimIntent(ctx, lapsed, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, lapsed, "sess-a", time.Hour); err != nil {
 		t.Fatalf("ClaimIntent: %v", err)
 	}
 	if _, err := s.ExecContext(ctx, `UPDATE exploration_nodes SET claim_expires_at = now() - interval '1 minute' WHERE id = $1`, lapsed); err != nil {

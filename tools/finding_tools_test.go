@@ -46,7 +46,7 @@ func (m *findingMockStore) BoundSnapshotIDs(_ context.Context) ([]string, error)
 	return nil, nil
 }
 
-func (m *findingMockStore) BindFindingTraffic(_ context.Context, _ int64, snapshotID, _, _ string, _ int) error {
+func (m *findingMockStore) BindFindingTraffic(_ context.Context, _, _ int64, snapshotID, _, _ string, _ int) error {
 	m.boundSnapshot = snapshotID
 	return m.bindErr
 }
@@ -58,11 +58,11 @@ func (m *findingMockStore) FindingTrafficCount(_ context.Context, findingID int6
 	return m.trafficCount, nil
 }
 
-func (m *findingMockStore) MergeFindings(_ context.Context, _ int64, _ []int64) (*MergedFinding, error) {
+func (m *findingMockStore) MergeFindings(_ context.Context, _, _ int64, _ []int64) (*MergedFinding, error) {
 	return m.mergedFinding, m.mergeErr
 }
 
-func (m *findingMockStore) DismissFinding(_ context.Context, _ int64, _ string) error {
+func (m *findingMockStore) DismissFinding(_ context.Context, _, _ int64, _ string) error {
 	return m.dismissErr
 }
 
@@ -599,7 +599,7 @@ func snapshotFound(string) (bool, error) { return true, nil }
 func TestBindFindingTrafficUnknownSnapshot(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{}
-	tool := makeBindFindingTraffic(ms, func(string) (bool, error) { return false, nil })
+	tool := makeBindFindingTraffic(ms, 1, func(string) (bool, error) { return false, nil })
 
 	r, err := tool.Run(context.Background(), json.RawMessage(`{"finding_id": 7, "snapshot_id": "does-not-exist"}`))
 	if err != nil {
@@ -616,7 +616,7 @@ func TestBindFindingTrafficUnknownSnapshot(t *testing.T) {
 func TestBindFindingTrafficHappyPath(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{trafficList: []TrafficBinding{{ID: 1}}}
-	tool := makeBindFindingTraffic(ms, snapshotFound)
+	tool := makeBindFindingTraffic(ms, 1, snapshotFound)
 
 	r, err := tool.Run(context.Background(), json.RawMessage(`{
 		"finding_id": 7,
@@ -641,7 +641,7 @@ func TestBindFindingTrafficHappyPath(t *testing.T) {
 func TestBindFindingTrafficDefaultRole(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{}
-	tool := makeBindFindingTraffic(ms, snapshotFound)
+	tool := makeBindFindingTraffic(ms, 1, snapshotFound)
 	r, err := tool.Run(context.Background(), json.RawMessage(`{
 		"finding_id": 7,
 		"snapshot_id": "snap-def456"
@@ -660,7 +660,7 @@ func TestBindFindingTrafficDefaultRole(t *testing.T) {
 func TestBindFindingTrafficMissingFindingID(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{}
-	tool := makeBindFindingTraffic(ms, snapshotFound)
+	tool := makeBindFindingTraffic(ms, 1, snapshotFound)
 	r, err := tool.Run(context.Background(), json.RawMessage(`{
 		"snapshot_id": "snap-123"
 	}`))
@@ -678,7 +678,7 @@ func TestBindFindingTrafficMissingFindingID(t *testing.T) {
 func TestBindFindingTrafficMissingSnapshotID(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{}
-	tool := makeBindFindingTraffic(ms, snapshotFound)
+	tool := makeBindFindingTraffic(ms, 1, snapshotFound)
 	r, err := tool.Run(context.Background(), json.RawMessage(`{
 		"finding_id": 7,
 		"snapshot_id": ""
@@ -697,7 +697,7 @@ func TestBindFindingTrafficMissingSnapshotID(t *testing.T) {
 func TestBindFindingTrafficInvalidRole(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{}
-	tool := makeBindFindingTraffic(ms, snapshotFound)
+	tool := makeBindFindingTraffic(ms, 1, snapshotFound)
 	r, err := tool.Run(context.Background(), json.RawMessage(`{
 		"finding_id": 7,
 		"snapshot_id": "snap-123",
@@ -717,7 +717,7 @@ func TestBindFindingTrafficInvalidRole(t *testing.T) {
 func TestBindFindingTrafficStoreError(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{bindErr: fmt.Errorf("foreign key")}
-	tool := makeBindFindingTraffic(ms, snapshotFound)
+	tool := makeBindFindingTraffic(ms, 1, snapshotFound)
 	r, err := tool.Run(context.Background(), json.RawMessage(`{
 		"finding_id": 7,
 		"snapshot_id": "snap-123",
@@ -737,7 +737,7 @@ func TestBindFindingTrafficStoreError(t *testing.T) {
 func TestBindFindingTrafficInvalidJSON(t *testing.T) {
 	t.Parallel()
 	ms := &findingMockStore{}
-	tool := makeBindFindingTraffic(ms, snapshotFound)
+	tool := makeBindFindingTraffic(ms, 1, snapshotFound)
 	r, err := tool.Run(context.Background(), json.RawMessage(`not json`))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

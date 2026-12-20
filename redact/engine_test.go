@@ -349,6 +349,32 @@ func TestURLParts(t *testing.T) {
 	}
 }
 
+func TestValueBoundariesInCJKText(t *testing.T) {
+	t.Parallel()
+	e := mustCompile(t, Options{}, Rule{ID: "v", In: []string{"body"}, Values: []string{"SecretPassw0rd!", "Secret123"}})
+	cases := map[string]string{
+		`密码是SecretPassw0rd!。`:     `密码是[REDACTED:secret]。`,
+		`パスワードはSecret123です`:       `パスワードは[REDACTED:secret]です`,
+		`비밀번호는Secret123입니다`:       `비밀번호는[REDACTED:secret]입니다`,
+		`x密码Secret123x`:           `x密码Secret123x`,
+		`éSecret123`:              `éSecret123`,
+		`Secret123中文Secret123abc`: `[REDACTED:secret]中文Secret123abc`,
+		`ユーザーSecret123!`:          `ユーザー[REDACTED:secret]!`,
+		`サーバーSecretPassw0rd!です`:   `サーバー[REDACTED:secret]です`,
+		`ｻｰﾊﾞｰSecret123!`:         `ｻｰﾊﾞｰ[REDACTED:secret]!`,
+		`ﾊﾟｽﾜｰﾄﾞSecret123`:        `ﾊﾟｽﾜｰﾄﾞ[REDACTED:secret]`,
+		`ｶﾞﾊﾟSecret123`:           `ｶﾞﾊﾟ[REDACTED:secret]`,
+		`締〆Secret123`:             `締〆[REDACTED:secret]`,
+		`第１Secret123`:             `第１Secret123`,
+		`Secret123１`:              `Secret123１`,
+	}
+	for in, want := range cases {
+		if got, _ := e.Text(in); got != want {
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestJSON(t *testing.T) {
 	t.Parallel()
 	j := []string{"body:json"}
@@ -377,6 +403,38 @@ func TestJSON(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := mustCompile(t, Options{}, tc.rule)
+			got, rep := e.JSON([]byte(tc.in))
+			if string(got) != tc.want || rep.Failed() {
+				t.Errorf("JSON(%s) = %s %+v, want %s", tc.in, got, rep, tc.want)
+			}
+		})
+	}
+}
+
+func TestJSONObjectKeys(t *testing.T) {
+	t.Parallel()
+	j := []string{"body:json"}
+	cases := []struct {
+		name  string
+		rules []Rule
+		in    string
+		want  string
+	}{
+		{"values match keys", []Rule{{ID: "r", In: j, Values: []string{"SecretPassw0rd!"}}}, `{"SecretPassw0rd!":1,"a":{"x SecretPassw0rd!":"SecretPassw0rd!"}}`, `{"[REDACTED:secret]":1,"a":{"x [REDACTED:secret]":"[REDACTED:secret]"}}`},
+		{"regex matches keys", []Rule{{ID: "r", In: j, Regex: `sk-[a-z0-9]+`}}, `{"sk-abc1":"v"}`, `{"[REDACTED:secret]":"v"}`},
+		{"keyed rule leaves keys", []Rule{{ID: "r", In: j, Keys: []string{"*token*"}, Regex: `.+`}}, `{"access_token":"abc"}`, `{"access_token":"[REDACTED:secret]"}`},
+		{"path rule leaves keys", []Rule{{ID: "r", In: j, JSONPaths: []string{"a"}, Regex: `.+`}}, `{"a":{"b":1}}`, `{"a":{"b":1}}`},
+		{"body rule leaves keys", []Rule{{ID: "t", In: []string{"body"}, Values: []string{"SecretPassw0rd!"}}, {ID: "k", In: j, Keys: []string{"pw"}}}, `{"SecretPassw0rd!":1,"pw":"x"}`, `{"SecretPassw0rd!":1,"pw":"[REDACTED:secret]"}`},
+		{"except_keys rule leaves keys", []Rule{{ID: "r", In: j, ExceptKeys: []string{"id"}, Regex: `.+`}}, `{"id":"1","name":"x"}`, `{"id":"1","name":"[REDACTED:secret]"}`},
+		{"whole value rule leaves keys", []Rule{{ID: "r", In: j, Keys: []string{"*"}}}, `{"k":"v"}`, `{"k":"[REDACTED:secret]"}`},
+		{"keyed rules still see the original key", []Rule{{ID: "r", In: j, Values: []string{"pw-SecretPassw0rd"}}, {ID: "k", In: j, Keys: []string{"pw-*"}, Type: "k"}}, `{"pw-SecretPassw0rd":"v"}`, `{"[REDACTED:secret]":"[REDACTED:k]"}`},
+		{"drop removes the member", []Rule{{ID: "r", In: j, Values: []string{"bad-key-1"}, Action: ActionDrop}}, `{"a":1,"bad-key-1":2}`, `{"a":1}`},
+		{"allow exempts keys", []Rule{{ID: "r", In: j, Values: []string{"SecretPassw0rd!"}}, {ID: "a", Allow: true, In: j, Values: []string{"SecretPassw0rd!"}}}, `{"SecretPassw0rd!":1}`, `{"SecretPassw0rd!":1}`},
+		{"escaped key re-encoded", []Rule{{ID: "r", In: j, Values: []string{"Secret123"}}}, `{"a\u0026 Secret123":1,"b\u0026":2}`, `{"a\u0026 [REDACTED:secret]":1,"b\u0026":2}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := mustCompile(t, Options{}, tc.rules...)
 			got, rep := e.JSON([]byte(tc.in))
 			if string(got) != tc.want || rep.Failed() {
 				t.Errorf("JSON(%s) = %s %+v, want %s", tc.in, got, rep, tc.want)

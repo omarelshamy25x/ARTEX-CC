@@ -69,6 +69,9 @@ func (s *Store) AddFinding(ctx context.Context, f tools.FindingInput) (findingID
 			return 0, 0, err
 		}
 	}
+	if err := checkAssetsTx(ctx, tx, f.ExplorationID, f.AssetIDs); err != nil {
+		return 0, 0, err
+	}
 
 	status := f.Status
 	if status == "" {
@@ -201,9 +204,9 @@ func (s *Store) ListFindings(ctx context.Context, explorationID int64) ([]tools.
 	return out, rows.Err()
 }
 
-func (s *Store) FindingExists(ctx context.Context, findingID int64) (bool, error) {
+func (s *Store) FindingExists(ctx context.Context, taskID, findingID int64) (bool, error) {
 	var exists bool
-	err := s.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM findings WHERE id = $1)", findingID).Scan(&exists)
+	err := s.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM findings WHERE id = $1 AND task_id = $2)", findingID, taskID).Scan(&exists)
 	return exists, err
 }
 
@@ -251,14 +254,24 @@ func (s *Store) ListFindingsForReport(ctx context.Context, explorationID int64) 
 	return out, rows.Err()
 }
 
-func (s *Store) BindFindingTraffic(ctx context.Context, findingID int64, snapshotID, role, note string, position int) error {
-	_, err := s.ExecContext(ctx, `
+func (s *Store) BindFindingTraffic(ctx context.Context, taskID, findingID int64, snapshotID, role, note string, position int) error {
+	res, err := s.ExecContext(ctx, `
 		INSERT INTO finding_traffic_bindings (finding_id, snapshot_id, role, note, position)
-		VALUES ($1, $2, $3, $4, $5)
+		SELECT id, $2, $3, $4, $5 FROM findings WHERE id = $1 AND task_id = $6
 		ON CONFLICT (finding_id, snapshot_id) DO UPDATE
 		SET role = EXCLUDED.role, note = EXCLUDED.note, position = EXCLUDED.position`,
-		findingID, snapshotID, role, note, position)
-	return err
+		findingID, snapshotID, role, note, position, taskID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("finding %d not found", findingID)
+	}
+	return nil
 }
 
 func (s *Store) BoundSnapshotIDs(ctx context.Context) ([]string, error) {
@@ -360,9 +373,9 @@ func possibleDuplicate(vulnclass, severity string, assets []int64, otherClass, o
 	return overlap && severity == otherSeverity
 }
 
-func lockFindingTx(ctx context.Context, tx *sql.Tx, id int64) (*Finding, error) {
+func lockFindingTx(ctx context.Context, tx *sql.Tx, taskID, id int64) (*Finding, error) {
 	f, err := scanFinding(tx.QueryRowContext(ctx,
-		"SELECT "+findingSelectCols+" FROM findings WHERE id = $1 FOR UPDATE", id))
+		"SELECT "+findingSelectCols+" FROM findings WHERE id = $1 AND task_id = $2 FOR UPDATE", id, taskID))
 	if err != nil {
 		return nil, err
 	}
@@ -370,16 +383,17 @@ func lockFindingTx(ctx context.Context, tx *sql.Tx, id int64) (*Finding, error) 
 }
 
 // MergeFindings folds the secondaries into the live root of primaryID, the
-// finding reached by following merged_into. Secondaries that are already
-// merged, dismissed or the root itself are skipped and reported.
-func (s *Store) MergeFindings(ctx context.Context, primaryID int64, secondaryIDs []int64) (*tools.MergedFinding, error) {
+// finding reached by following merged_into. Every finding involved must be
+// one of taskID's. Secondaries that are already merged, dismissed or the root
+// itself are skipped and reported.
+func (s *Store) MergeFindings(ctx context.Context, taskID, primaryID int64, secondaryIDs []int64) (*tools.MergedFinding, error) {
 	for range mergeAttempts - 1 {
-		out, err := s.mergeFindings(ctx, primaryID, secondaryIDs)
+		out, err := s.mergeFindings(ctx, taskID, primaryID, secondaryIDs)
 		if !errors.Is(err, errMergeChainChanged) {
 			return out, err
 		}
 	}
-	out, err := s.mergeFindings(ctx, primaryID, secondaryIDs)
+	out, err := s.mergeFindings(ctx, taskID, primaryID, secondaryIDs)
 	if errors.Is(err, errMergeChainChanged) {
 		return nil, fmt.Errorf("merge chain of finding %d kept changing during %d attempts; retry the merge", primaryID, mergeAttempts)
 	}
@@ -391,14 +405,14 @@ const mergeAttempts = 5
 var errMergeChainChanged = errors.New("merge chain changed")
 
 // mergeChain returns the merged_into chain above id, read without locks. It
-// stops at a missing finding or a repeated id, leaving those errors to the
-// locked walk.
-func mergeChain(ctx context.Context, tx *sql.Tx, id int64) ([]int64, error) {
+// stops at a finding that is missing or not taskID's, or at a repeated id,
+// leaving those errors to the locked walk.
+func mergeChain(ctx context.Context, tx *sql.Tx, taskID, id int64) ([]int64, error) {
 	var chain []int64
 	seen := map[int64]bool{id: true}
 	for {
 		var next sql.NullInt64
-		err := tx.QueryRowContext(ctx, "SELECT merged_into FROM findings WHERE id = $1", id).Scan(&next)
+		err := tx.QueryRowContext(ctx, "SELECT merged_into FROM findings WHERE id = $1 AND task_id = $2", id, taskID).Scan(&next)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && (!next.Valid || seen[next.Int64])) {
 			return chain, nil
 		}
@@ -411,14 +425,14 @@ func mergeChain(ctx context.Context, tx *sql.Tx, id int64) ([]int64, error) {
 	}
 }
 
-func (s *Store) mergeFindings(ctx context.Context, primaryID int64, secondaryIDs []int64) (*tools.MergedFinding, error) {
+func (s *Store) mergeFindings(ctx context.Context, taskID, primaryID int64, secondaryIDs []int64) (*tools.MergedFinding, error) {
 	tx, err := s.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 
-	chain, err := mergeChain(ctx, tx, primaryID)
+	chain, err := mergeChain(ctx, tx, taskID, primaryID)
 	if err != nil {
 		return nil, err
 	}
@@ -432,13 +446,16 @@ func (s *Store) mergeFindings(ctx context.Context, primaryID int64, secondaryIDs
 	ids = slices.Compact(ids)
 	locked := make(map[int64]*Finding, len(ids))
 	for _, id := range ids {
-		f, err := lockFindingTx(ctx, tx, id)
+		f, err := lockFindingTx(ctx, tx, taskID, id)
 		if err != nil {
 			if id == primaryID {
 				return nil, fmt.Errorf("primary finding %d: %w", id, err)
 			}
 			if slices.Contains(secondaryIDs, id) {
 				return nil, fmt.Errorf("secondary finding %d: %w", id, err)
+			}
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, fmt.Errorf("primary finding %d was merged into finding %d, which is not a finding of this engagement; pick a live finding as primary_id", primaryID, id)
 			}
 			return nil, fmt.Errorf("finding %d (merge target of %d): %w", id, primaryID, err)
 		}
@@ -541,7 +558,7 @@ func (s *Store) mergeFindings(ctx context.Context, primaryID int64, secondaryIDs
 	}
 
 	// A primary without an endpoint of its own takes over the fingerprint of
-	// the lowest merged id of its engagement that has one, so the merge does
+	// the lowest merged id that has one, so the merge does
 	// not let the same issue be filed again. A primary superseded by a reopen
 	// does not, as reopening cleared its fingerprint for the redo.
 	if len(merging) > 0 {
@@ -550,7 +567,6 @@ func (s *Store) mergeFindings(ctx context.Context, primaryID int64, secondaryIDs
 			       parameter = s.parameter, operation = s.operation
 			FROM (SELECT fingerprint, method, path, parameter, operation FROM findings
 			      WHERE id = ANY($2) AND fingerprint IS NOT NULL
-			        AND task_id = (SELECT task_id FROM findings WHERE id = $1)
 			      ORDER BY id LIMIT 1) s
 			WHERE p.id = $1 AND p.fingerprint IS NULL
 			  AND p.method = '' AND p.path = '' AND p.parameter = '' AND p.operation = ''
@@ -593,7 +609,7 @@ func (s *Store) mergeFindings(ctx context.Context, primaryID int64, secondaryIDs
 	return out, nil
 }
 
-func (s *Store) DismissFinding(ctx context.Context, findingID int64, reason string) error {
+func (s *Store) DismissFinding(ctx context.Context, taskID, findingID int64, reason string) error {
 	tx, err := s.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -601,8 +617,8 @@ func (s *Store) DismissFinding(ctx context.Context, findingID int64, reason stri
 	defer tx.Rollback() //nolint:errcheck
 
 	res, err := tx.ExecContext(ctx,
-		"UPDATE findings SET dismissed = true, dismiss_reason = $1, status = $2 WHERE id = $3",
-		reason, FindingStatusFalsePositive, findingID)
+		"UPDATE findings SET dismissed = true, dismiss_reason = $1, status = $2 WHERE id = $3 AND task_id = $4",
+		reason, FindingStatusFalsePositive, findingID, taskID)
 	if err != nil {
 		return err
 	}

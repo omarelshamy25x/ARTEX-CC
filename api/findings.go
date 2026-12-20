@@ -112,7 +112,17 @@ func (a *API) handleDismissFinding(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid body")
 		return
 	}
-	if err := a.store.DismissFinding(r.Context(), id, body.Reason); err != nil {
+	exists, err := a.store.FindingExists(r.Context(), a.taskID, id)
+	if err != nil {
+		slog.Error("dismiss finding", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if !exists {
+		writeError(w, http.StatusNotFound, "finding not found")
+		return
+	}
+	if err := a.store.DismissFinding(r.Context(), a.taskID, id, body.Reason); err != nil {
 		slog.Error("dismiss finding", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return

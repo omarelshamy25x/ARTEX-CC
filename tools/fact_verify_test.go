@@ -19,7 +19,7 @@ func (m *factVerifyStore) ListHints(_ context.Context, _ int64) ([]Hint, error) 
 	return m.hints, nil
 }
 
-func (m *factVerifyStore) UpdateNodeFields(_ context.Context, _ int64, _ string, merge map[string]any) error {
+func (m *factVerifyStore) UpdateNodeFields(_ context.Context, _, _ int64, _ string, merge map[string]any) error {
 	m.updated = merge
 	return nil
 }
@@ -95,7 +95,7 @@ func TestBindFactTraffic(t *testing.T) {
 	} {
 		ms := &factVerifyStore{explorationMockStore: newExplorationMockStore()}
 		ms.nodeMap[2] = &Node{ID: 2, Kind: c.kind, Payload: map[string]any{"evidence": c.evidence}}
-		tool := makeBindFactTraffic(ms, text)
+		tool := makeBindFactTraffic(ms, 1, text)
 		r, err := tool.Run(context.Background(), json.RawMessage(fmt.Sprintf(`{"fact_id":2,"traffic_id":%q}`, c.traffic)))
 		if err != nil {
 			t.Fatal(err)

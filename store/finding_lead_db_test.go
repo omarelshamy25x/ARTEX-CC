@@ -151,7 +151,7 @@ func TestScannerLeadCannotProveGoalUntilTrafficIsBound(t *testing.T) {
 		t.Fatalf("prove_goal on an unbound lead = %q, want a refusal naming the lead", r.Content)
 	}
 
-	if err := s.BindFindingTraffic(ctx, int64(findingID), "snap-proof-1", "proof", "reproduced through the proxy", 0); err != nil {
+	if err := s.BindFindingTraffic(ctx, taskID, int64(findingID), "snap-proof-1", "proof", "reproduced through the proxy", 0); err != nil {
 		t.Fatalf("BindFindingTraffic: %v", err)
 	}
 

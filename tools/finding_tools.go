@@ -12,8 +12,8 @@ import (
 func RegisterFindingTools(reg *Registry, store Store, taskID, explorationID int64) {
 	reg.Register(makeReportFinding(store, taskID, explorationID))
 	reg.Register(makeListFindings(store, explorationID))
-	reg.Register(makeMergeFindings(store))
-	reg.Register(makeDismissFinding(store))
+	reg.Register(makeMergeFindings(store, taskID))
+	reg.Register(makeDismissFinding(store, taskID))
 }
 
 func makeReportFinding(store Store, taskID, explorationID int64) Tool {
@@ -97,7 +97,7 @@ func makeReportFinding(store Store, taskID, explorationID int64) Tool {
 			}
 
 			if id := pid(a.IntentID); id > 0 {
-				node, err := store.NodeDetail(ctx, id)
+				node, err := store.ExplorationNode(ctx, explorationID, id)
 				if err != nil || node == nil || node.Kind != KindIntent {
 					return errResult("intent_id must be an intent of this task"), nil
 				}
@@ -124,7 +124,7 @@ func makeReportFinding(store Store, taskID, explorationID int64) Tool {
 			findingID, nodeID, err := store.AddFinding(ctx, input)
 			var dup *DuplicateFindingError
 			if errors.As(err, &dup) {
-				renewHeldIntents(ctx, store, a.Owner, []int64{input.IntentID})
+				renewHeldIntents(ctx, store, explorationID, a.Owner, []int64{input.IntentID})
 				assets := slices.Compact(slices.Sorted(slices.Values(input.AssetIDs)))
 				return jsonResult(map[string]any{
 					"duplicate_of": dup.Existing.ID,
@@ -146,7 +146,7 @@ func makeReportFinding(store Store, taskID, explorationID int64) Tool {
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
-			renewHeldIntents(ctx, store, a.Owner, []int64{input.IntentID})
+			renewHeldIntents(ctx, store, explorationID, a.Owner, []int64{input.IntentID})
 
 			resp := map[string]any{"finding_id": findingID, "node_id": nodeID}
 			if len(dupes) > 0 {
@@ -217,7 +217,7 @@ func makeListFindings(store Store, explorationID int64) Tool {
 	}
 }
 
-func makeBindFindingTraffic(store Store, snapshotExists func(id string) (bool, error)) Tool {
+func makeBindFindingTraffic(store Store, taskID int64, snapshotExists func(id string) (bool, error)) Tool {
 	return Tool{
 		Name:     "bind_finding_traffic",
 		Category: CategoryFindings,
@@ -271,7 +271,7 @@ func makeBindFindingTraffic(store Store, snapshotExists func(id string) (bool, e
 			}
 			position := len(existing)
 
-			if err := store.BindFindingTraffic(ctx, findingID, snapshotID, role, a.Note, position); err != nil {
+			if err := store.BindFindingTraffic(ctx, taskID, findingID, snapshotID, role, a.Note, position); err != nil {
 				return errResult(err.Error()), nil
 			}
 			return textResult(fmt.Sprintf("traffic %s bound to finding %d as %s", snapshotID, findingID, role)), nil
@@ -279,7 +279,7 @@ func makeBindFindingTraffic(store Store, snapshotExists func(id string) (bool, e
 	}
 }
 
-func makeMergeFindings(store Store) Tool {
+func makeMergeFindings(store Store, taskID int64) Tool {
 	return Tool{
 		Name:     "merge_findings",
 		Category: CategoryFindings,
@@ -325,7 +325,7 @@ func makeMergeFindings(store Store) Tool {
 				return errResult("finding_ids must contain at least one secondary finding"), nil
 			}
 
-			merged, err := store.MergeFindings(ctx, primaryID, secondaryIDs)
+			merged, err := store.MergeFindings(ctx, taskID, primaryID, secondaryIDs)
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
@@ -334,7 +334,7 @@ func makeMergeFindings(store Store) Tool {
 	}
 }
 
-func makeDismissFinding(store Store) Tool {
+func makeDismissFinding(store Store, taskID int64) Tool {
 	return Tool{
 		Name:     "dismiss_finding",
 		Category: CategoryFindings,
@@ -361,7 +361,7 @@ func makeDismissFinding(store Store) Tool {
 			if reason == "" {
 				return errResult("reason is required"), nil
 			}
-			if err := store.DismissFinding(ctx, findingID, reason); err != nil {
+			if err := store.DismissFinding(ctx, taskID, findingID, reason); err != nil {
 				return errResult(err.Error()), nil
 			}
 			return textResult(fmt.Sprintf("finding %d dismissed: %s", findingID, reason)), nil

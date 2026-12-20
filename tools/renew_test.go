@@ -20,7 +20,7 @@ type renewRecorder struct {
 	calls []renewCall
 }
 
-func (m *renewRecorder) RenewIntentClaims(_ context.Context, ids []int64, holder string, lease time.Duration) error {
+func (m *renewRecorder) RenewIntentClaims(_ context.Context, _ int64, ids []int64, holder string, lease time.Duration) error {
 	m.calls = append(m.calls, renewCall{ids, holder, lease})
 	return nil
 }

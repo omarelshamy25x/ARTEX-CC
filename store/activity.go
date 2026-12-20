@@ -9,11 +9,14 @@ import (
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
 
+// LogActivity records entry for explorationID. A NodeID that is not a node of
+// explorationID gets tools.ErrNodeNotFound.
 func (s *Store) LogActivity(ctx context.Context, explorationID int64, entry tools.ActivityEntry) (int64, error) {
 	var id int64
 	err := s.QueryRowContext(ctx, `
 		INSERT INTO activity (exploration_id, node_id, worker, kind, tool, is_error, summary, detail)
-		VALUES ($1, NULLIF($2, 0), $3, $4, $5, $6, $7, $8)
+		SELECT $1::bigint, NULLIF($2::bigint, 0), $3, $4, $5, $6::boolean, $7, $8
+		WHERE $2 = 0 OR EXISTS (SELECT 1 FROM exploration_nodes WHERE id = $2 AND exploration_id = $1)
 		RETURNING id`,
 		explorationID,
 		entry.NodeID,
@@ -24,6 +27,9 @@ func (s *Store) LogActivity(ctx context.Context, explorationID int64, entry tool
 		entry.Summary,
 		entry.Detail,
 	).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, fmt.Errorf("node_id %d: %w", entry.NodeID, tools.ErrNodeNotFound)
+	}
 	return id, err
 }
 

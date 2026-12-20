@@ -81,7 +81,7 @@ func verifiedMessage(factID int64, against string, observed bool) string {
 	return msg
 }
 
-func makeBindFactTraffic(store Store, exchangeText func(id string) (string, error)) Tool {
+func makeBindFactTraffic(store Store, explorationID int64, exchangeText func(id string) (string, error)) Tool {
 	return Tool{
 		Name:     "bind_fact_traffic",
 		Category: CategoryExploration,
@@ -109,7 +109,7 @@ func makeBindFactTraffic(store Store, exchangeText func(id string) (string, erro
 			if factID <= 0 || trafficID == "" {
 				return errResult("fact_id and traffic_id are required"), nil
 			}
-			node, err := store.NodeDetail(ctx, factID)
+			node, err := store.ExplorationNode(ctx, explorationID, factID)
 			if err != nil || node == nil || node.Kind != KindFact {
 				return errResult("fact_id must be a fact node"), nil
 			}
@@ -126,7 +126,7 @@ func makeBindFactTraffic(store Store, exchangeText func(id string) (string, erro
 				return errResult(fmt.Sprintf("fact %d not verified: its evidence does not appear in exchange %s (bodies stored as blobs are not searched)", factID, trafficID)), nil
 			}
 			merge, observed := verifiedFields(node, FactVerifiedTraffic, trafficID)
-			if err := store.UpdateNodeFields(ctx, factID, "", merge); err != nil {
+			if err := store.UpdateNodeFields(ctx, explorationID, factID, "", merge); err != nil {
 				return errResult("bind_fact_traffic failed: " + err.Error()), nil
 			}
 			return textResult(verifiedMessage(factID, "exchange "+trafficID, observed)), nil

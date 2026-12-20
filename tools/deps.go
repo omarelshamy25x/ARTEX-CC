@@ -27,22 +27,23 @@ type Store interface {
 	// Findings
 	AddFinding(ctx context.Context, f FindingInput) (findingID, nodeID int64, err error)
 	ListFindings(ctx context.Context, explorationID int64) ([]Finding, error)
-	FindingExists(ctx context.Context, findingID int64) (bool, error)
+	FindingExists(ctx context.Context, taskID, findingID int64) (bool, error)
 	FindPotentialDuplicates(ctx context.Context, explorationID int64, vulnclass, severity string, assetIDs []int64) ([]Finding, error)
-	MergeFindings(ctx context.Context, primaryID int64, secondaryIDs []int64) (*MergedFinding, error)
-	DismissFinding(ctx context.Context, findingID int64, reason string) error
+	MergeFindings(ctx context.Context, taskID, primaryID int64, secondaryIDs []int64) (*MergedFinding, error)
+	DismissFinding(ctx context.Context, taskID, findingID int64, reason string) error
 
 	// Exploration graph
 	GraphOverview(ctx context.Context, explorationID int64) (*Overview, error)
 	AddNode(ctx context.Context, explorationID int64, kind string, payload map[string]any, priority int, state, origin string, anchors []int64) (int64, error)
 	AddFact(ctx context.Context, explorationID, intentID int64, payload map[string]any, anchors []int64) (int64, error)
 	UpdateNodeState(ctx context.Context, nodeID int64, state string) error
-	ClaimIntent(ctx context.Context, nodeID int64, owner string, lease time.Duration) (*IntentClaim, error)
-	RenewIntentClaims(ctx context.Context, nodeIDs []int64, holder string, lease time.Duration) error
+	ClaimIntent(ctx context.Context, explorationID, nodeID int64, owner string, lease time.Duration) (*IntentClaim, error)
+	RenewIntentClaims(ctx context.Context, explorationID int64, nodeIDs []int64, holder string, lease time.Duration) error
 	ListNodes(ctx context.Context, explorationID int64, kind string, limit int) ([]Node, error)
 	NodeDetail(ctx context.Context, nodeID int64) (*Node, error)
+	ExplorationNode(ctx context.Context, explorationID, nodeID int64) (*Node, error)
 	AddEdge(ctx context.Context, from int64, rel string, to int64) error
-	ProveGoal(ctx context.Context, goalID, evidenceID int64) error
+	ProveGoal(ctx context.Context, explorationID, goalID, evidenceID int64) error
 	Frontier(ctx context.Context, explorationID int64, limit int) ([]Node, error)
 	CountFinishedIntents(ctx context.Context, explorationID int64) (int, error)
 	CountOpenIntents(ctx context.Context, explorationID int64) (int, error)
@@ -84,7 +85,7 @@ type Store interface {
 	GetEngagement(ctx context.Context, id int64) (*EngagementDetail, error)
 
 	// Finding-traffic bindings
-	BindFindingTraffic(ctx context.Context, findingID int64, snapshotID, role, note string, position int) error
+	BindFindingTraffic(ctx context.Context, taskID, findingID int64, snapshotID, role, note string, position int) error
 	ListFindingTraffic(ctx context.Context, findingID int64) ([]TrafficBinding, error)
 	// BoundSnapshotIDs lists every traffic snapshot some finding cites.
 	BoundSnapshotIDs(ctx context.Context) ([]string, error)
@@ -119,7 +120,7 @@ type Store interface {
 	ListFindingsForReport(ctx context.Context, explorationID int64) ([]ReportFinding, error)
 
 	// Intent lifecycle
-	UpdateNodeFields(ctx context.Context, nodeID int64, state string, payloadMerge map[string]any) error
+	UpdateNodeFields(ctx context.Context, explorationID, nodeID int64, state string, payloadMerge map[string]any) error
 	ReopenNode(ctx context.Context, explorationID, nodeID int64, by, reason string) (*ReopenResult, error)
 	ConsumeHint(ctx context.Context, explorationID, nodeID int64, by, note string) error
 	ReactivateHint(ctx context.Context, explorationID, nodeID int64, by, reason string) error

@@ -62,6 +62,9 @@ func TestAddFindingWithAssetIDsMock(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT a\.id FROM assets a JOIN tasks t`).
+		WithArgs([]int64{10, 20}, int64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(10)).AddRow(int64(20)))
 	mock.ExpectQuery(`INSERT INTO findings`).
 		WithArgs(int64(1), "sqli", "SQL Injection", "critical", "SQLi found", "", "", "[10,20]", FindingStatusPending, "", "", "", "", "").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(99))
@@ -131,10 +134,10 @@ func TestFindingExistsMock(t *testing.T) {
 	t.Run("exists", func(t *testing.T) {
 		s, mock := newRegexpMockStore(t)
 		mock.ExpectQuery(`SELECT EXISTS`).
-			WithArgs(int64(1)).
+			WithArgs(int64(1), int64(3)).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-		exists, err := s.FindingExists(context.Background(), 1)
+		exists, err := s.FindingExists(context.Background(), 3, 1)
 		if err != nil {
 			t.Fatalf("FindingExists: %v", err)
 		}
@@ -146,10 +149,10 @@ func TestFindingExistsMock(t *testing.T) {
 	t.Run("not exists", func(t *testing.T) {
 		s, mock := newRegexpMockStore(t)
 		mock.ExpectQuery(`SELECT EXISTS`).
-			WithArgs(int64(999)).
+			WithArgs(int64(999), int64(3)).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
-		exists, err := s.FindingExists(context.Background(), 999)
+		exists, err := s.FindingExists(context.Background(), 3, 999)
 		if err != nil {
 			t.Fatalf("FindingExists: %v", err)
 		}
@@ -263,10 +266,10 @@ func TestBindFindingTrafficMock(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectExec(`INSERT INTO finding_traffic_bindings`).
-		WithArgs(int64(1), "snap-123", "request", "login attempt", 0).
+		WithArgs(int64(1), "snap-123", "request", "login attempt", 0, int64(3)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := s.BindFindingTraffic(ctx, 1, "snap-123", "request", "login attempt", 0)
+	err := s.BindFindingTraffic(ctx, 3, 1, "snap-123", "request", "login attempt", 0)
 	if err != nil {
 		t.Fatalf("BindFindingTraffic: %v", err)
 	}
@@ -325,7 +328,7 @@ func TestDismissFindingMock(t *testing.T) {
 		s, mock := newRegexpMockStore(t)
 		mock.ExpectBegin()
 		mock.ExpectExec(`UPDATE findings SET dismissed = true`).
-			WithArgs("false positive", FindingStatusFalsePositive, int64(1)).
+			WithArgs("false positive", FindingStatusFalsePositive, int64(1), int64(3)).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`UPDATE exploration_nodes SET state = 'dismissed'`).
 			WithArgs(int64(1)).
@@ -338,7 +341,7 @@ func TestDismissFindingMock(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectCommit()
 
-		err := s.DismissFinding(context.Background(), 1, "false positive")
+		err := s.DismissFinding(context.Background(), 3, 1, "false positive")
 		if err != nil {
 			t.Fatalf("DismissFinding: %v", err)
 		}
@@ -351,11 +354,11 @@ func TestDismissFindingMock(t *testing.T) {
 		s, mock := newRegexpMockStore(t)
 		mock.ExpectBegin()
 		mock.ExpectExec(`UPDATE findings SET dismissed = true`).
-			WithArgs("reason", FindingStatusFalsePositive, int64(999)).
+			WithArgs("reason", FindingStatusFalsePositive, int64(999), int64(3)).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectRollback()
 
-		err := s.DismissFinding(context.Background(), 999, "reason")
+		err := s.DismissFinding(context.Background(), 3, 999, "reason")
 		if err == nil {
 			t.Fatal("expected error for not-found finding")
 		}
@@ -425,11 +428,11 @@ func TestMergeFindingsMock(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(`SELECT merged_into FROM findings WHERE id`).
-		WithArgs(int64(10)).
+		WithArgs(int64(10), taskID).
 		WillReturnRows(sqlmock.NewRows([]string{"merged_into"}).AddRow(nil))
 
 	mock.ExpectQuery(`SELECT .+ FROM findings WHERE id = .+ FOR UPDATE`).
-		WithArgs(int64(10)).
+		WithArgs(int64(10), taskID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "task_id", "node_id", "vulnclass", "name", "severity",
 			"summary", "evidence", "worker", "asset_ids", "status", "report",
@@ -443,7 +446,7 @@ func TestMergeFindingsMock(t *testing.T) {
 		))
 
 	mock.ExpectQuery(`SELECT .+ FROM findings WHERE id = .+ FOR UPDATE`).
-		WithArgs(int64(20)).
+		WithArgs(int64(20), taskID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "task_id", "node_id", "vulnclass", "name", "severity",
 			"summary", "evidence", "worker", "asset_ids", "status", "report",
@@ -487,7 +490,7 @@ func TestMergeFindingsMock(t *testing.T) {
 
 	mock.ExpectCommit()
 
-	result, err := s.MergeFindings(ctx, 10, []int64{20})
+	result, err := s.MergeFindings(ctx, taskID, 10, []int64{20})
 	if err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}

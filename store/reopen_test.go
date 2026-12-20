@@ -20,10 +20,10 @@ func doneIntent(t *testing.T, s *Store, expID int64, result string) int64 {
 	if err != nil {
 		t.Fatalf("AddNode intent: %v", err)
 	}
-	if _, err := s.ClaimIntent(ctx, id, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, id, "sess-a", time.Hour); err != nil {
 		t.Fatalf("ClaimIntent: %v", err)
 	}
-	if err := s.UpdateNodeFields(ctx, id, "done", map[string]any{"completed_by": "sess-a", "result": result}); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, id, "done", map[string]any{"completed_by": "sess-a", "result": result}); err != nil {
 		t.Fatalf("UpdateNodeFields: %v", err)
 	}
 	return id
@@ -136,10 +136,10 @@ func TestReopenIntentMovesResultToHistory(t *testing.T) {
 		t.Errorf("report findings = %+v, want one superseded by %d", report, intent)
 	}
 
-	if _, err := s.ClaimIntent(ctx, intent, "sess-b", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-b", time.Hour); err != nil {
 		t.Fatalf("reopened intent not claimable: %v", err)
 	}
-	if err := s.UpdateNodeFields(ctx, intent, "stopped", map[string]any{
+	if err := s.UpdateNodeFields(ctx, expID, intent, "stopped", map[string]any{
 		"cancelled_by": "sess-b", "reopen_reason": nil, "reopened_by": nil, "reopened_at": nil,
 	}); err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestReopenIntentReopensGoalItAloneProved(t *testing.T) {
 		t.Errorf("engagement status = %s/%s, want running/open", task, exp)
 	}
 
-	if err := s.ProveGoal(ctx, alone, fact); err != nil {
+	if err := s.ProveGoal(ctx, expID, alone, fact); err != nil {
 		t.Fatal(err)
 	}
 	g, _ = s.NodeDetail(ctx, alone)
@@ -383,7 +383,7 @@ func TestDismissAfterReopenReopensGoal(t *testing.T) {
 	if got := goalState(t, s, goal); got != "met" {
 		t.Fatalf("goal after reopen = %q, want met on the other finding", got)
 	}
-	if err := s.DismissFinding(ctx, other, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, other, "false positive"); err != nil {
 		t.Fatal(err)
 	}
 	if got := goalState(t, s, goal); got != "open" {
@@ -499,7 +499,7 @@ func TestReopenRacesComplete(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.ClaimIntent(ctx, id, "sess-a", time.Hour); err != nil {
+		if _, err := s.ClaimIntent(ctx, expID, id, "sess-a", time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		result := fmt.Sprintf("result %d", round)
@@ -510,7 +510,7 @@ func TestReopenRacesComplete(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			completeErr = s.UpdateNodeFields(ctx, id, "done", map[string]any{
+			completeErr = s.UpdateNodeFields(ctx, expID, id, "done", map[string]any{
 				"completed_by": "sess-a", "result": result, "reopen_reason": nil, "reopened_by": nil, "reopened_at": nil,
 			})
 		}()
@@ -564,11 +564,11 @@ func TestReopenKeepsOneUnownedWindowFromCloseToClaim(t *testing.T) {
 	ctx := context.Background()
 	_, expID := testEngagement(t, s, "reopen-unowned")
 	intent := addIntent(t, s, expID, "change the config")
-	if _, err := s.ClaimIntent(ctx, intent, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-a", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	change := recordOn(t, s, expID, intent, `C:\app.conf`)
-	if err := s.UpdateNodeFields(ctx, intent, "done", map[string]any{"result": "changed"}); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, intent, "done", map[string]any{"result": "changed"}); err != nil {
 		t.Fatal(err)
 	}
 	closed := changeByID(t, s, expID, change.ID)
@@ -597,7 +597,7 @@ func TestReopenKeepsOneUnownedWindowFromCloseToClaim(t *testing.T) {
 	}
 	time.Sleep(1500 * time.Millisecond)
 
-	if _, err := s.ClaimIntent(ctx, intent, "sess-b", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-b", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	c = changeByID(t, s, expID, change.ID)

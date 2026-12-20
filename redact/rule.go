@@ -183,10 +183,12 @@ func (c *compiled) valueMatched() bool { return c.re != nil || len(c.values) > 0
 // Engine applies a compiled rule list. It is immutable and safe for
 // concurrent use.
 type Engine struct {
-	allow   []*compiled
-	mask    []*compiled
-	key     []byte
-	maxBody int
+	allow    []*compiled
+	mask     []*compiled
+	keyAllow []*compiled
+	keyMask  []*compiled
+	key      []byte
+	maxBody  int
 }
 
 // Compile builds an engine from the builtin rules followed by user. A user
@@ -249,6 +251,7 @@ func compile(rules, user []Rule, opts Options) (*Engine, error) {
 			e.mask = append(e.mask, c)
 		}
 	}
+	e.keyAllow, e.keyMask = keyRules(e.allow), keyRules(e.mask)
 	return e, nil
 }
 

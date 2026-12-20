@@ -352,6 +352,7 @@ func makeListUntestedAssets(store Store, taskID int64) Tool {
 		Category: CategoryAssets,
 		Description: "Query the assets inside the scope of this task that haven't been covered by fact anchors yet.\n" +
 			"Optional filter by asset type: root_domain/subdomain/service/app/endpoint/ip.\n" +
+			"Assets are matched by scope, so one recorded only by another engagement is listed too; anchoring it in asset_ids is refused until insert_assets records it for this one.\n" +
 			"Pagination: page starts at 1, page_size defaults to 10. Returns {assets, total, page, page_size}.",
 		ReadOnly: true,
 		Schema: obj(map[string]any{

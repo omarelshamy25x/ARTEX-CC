@@ -24,7 +24,7 @@ func newIntentMockStore() *intentMockStore {
 	return &intentMockStore{nodes: map[int64]*Node{}, claims: map[int64]IntentClaim{}}
 }
 
-func (m *intentMockStore) ClaimIntent(_ context.Context, id int64, owner string, lease time.Duration) (*IntentClaim, error) {
+func (m *intentMockStore) ClaimIntent(_ context.Context, _, id int64, owner string, lease time.Duration) (*IntentClaim, error) {
 	n, ok := m.nodes[id]
 	if !ok {
 		return nil, fmt.Errorf("node %d not found", id)
@@ -76,6 +76,10 @@ func (m *intentMockStore) NodeDetail(_ context.Context, id int64) (*Node, error)
 	return n, nil
 }
 
+func (m *intentMockStore) ExplorationNode(ctx context.Context, _, id int64) (*Node, error) {
+	return m.NodeDetail(ctx, id)
+}
+
 func (m *intentMockStore) UpdateNodeState(_ context.Context, id int64, state string) error {
 	n, ok := m.nodes[id]
 	if !ok {
@@ -86,7 +90,7 @@ func (m *intentMockStore) UpdateNodeState(_ context.Context, id int64, state str
 	return nil
 }
 
-func (m *intentMockStore) UpdateNodeFields(_ context.Context, id int64, state string, merge map[string]any) error {
+func (m *intentMockStore) UpdateNodeFields(_ context.Context, _, id int64, state string, merge map[string]any) error {
 	n, ok := m.nodes[id]
 	if !ok {
 		return fmt.Errorf("node %d not found", id)
@@ -822,6 +826,10 @@ func (m staleDetailStore) NodeDetail(ctx context.Context, id int64) (*Node, erro
 	stale := *n
 	stale.State = m.state
 	return &stale, nil
+}
+
+func (m staleDetailStore) ExplorationNode(ctx context.Context, _, id int64) (*Node, error) {
+	return m.NodeDetail(ctx, id)
 }
 
 func TestCompleteOpenIntentClaimsAndRecordsCompleter(t *testing.T) {

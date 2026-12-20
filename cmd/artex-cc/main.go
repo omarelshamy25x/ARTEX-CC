@@ -778,7 +778,7 @@ func cmdServe(args []string) {
 		slog.Info("recording proxy started", "addr", t.Addr(), "ca_cert", t.CACertPath())
 	}
 	execCfg.Gate = api.CaptureGate(execCfg)
-	tools.RegisterEvidenceTools(reg, evStore, s, engCfg.TaskID, execCfg, riskScorer)
+	tools.RegisterEvidenceTools(reg, evStore, s, engCfg.TaskID, engCfg.ExplorationID, execCfg, riskScorer)
 	if t != nil {
 		tools.RegisterTrafficTools(reg, t, s, engCfg.TaskID, engCfg.ExplorationID, auditLog)
 	}
@@ -1000,7 +1000,10 @@ func cmdServe(args []string) {
 	} else if *webUI {
 		mcpHandler := webMCPHandler(srv, mcpToken, webIdentity)
 		handler := loopbackHostOnly(hosts)(webHandler(mcpHandler, restAPI.Handler(), restAPI.RunnerHookHandler()))
-		httpServer := &http.Server{Addr: *listen, Handler: handler}
+		// Executors reach loopback, so a client that never finishes its
+		// headers must not hold a connection open; there is no write
+		// timeout, since responses stream.
+		httpServer := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 		proxyShown := ""
 		if t != nil {
 			proxyShown = publicProxy(t.Addr())

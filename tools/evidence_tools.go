@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
+	"github.com/SREsAreHumanToo/ARTEX-CC/internal/hostname"
 )
 
 // ExecConfig controls how capture_command_output runs the child process.
@@ -53,12 +54,12 @@ type RiskScorer func(cmd string) (score int, level string, reasons []string)
 // controls privilege dropping for capture_command_output; a zero value
 // runs the command as the server user. risk, when non-nil, scores each
 // captured command and includes the result in the response.
-func RegisterEvidenceTools(reg *Registry, evidenceStore *evidence.Store, store Store, taskID int64, exec ExecConfig, risk RiskScorer) {
+func RegisterEvidenceTools(reg *Registry, evidenceStore *evidence.Store, store Store, taskID, explorationID int64, exec ExecConfig, risk RiskScorer) {
 	reg.Register(makeSaveEvidence(evidenceStore, store, taskID))
 	reg.Register(makeListEvidence(evidenceStore, taskID))
 	reg.Register(makeGetEvidence(evidenceStore))
 	reg.Register(makeCaptureCommandOutput(evidenceStore, store, taskID, exec, risk))
-	reg.Register(makeBindFactEvidence(evidenceStore, store, taskID))
+	reg.Register(makeBindFactEvidence(evidenceStore, store, taskID, explorationID))
 }
 
 func makeSaveEvidence(es *evidence.Store, store Store, taskID int64) Tool {
@@ -103,7 +104,7 @@ func makeSaveEvidence(es *evidence.Store, store Store, taskID int64) Tool {
 				return errResult("evidence too large (50 MB limit)"), nil
 			}
 
-			exists, err := store.FindingExists(ctx, findingID)
+			exists, err := store.FindingExists(ctx, taskID, findingID)
 			if err != nil {
 				return errResult("check finding: " + err.Error()), nil
 			}
@@ -377,7 +378,7 @@ func makeCaptureCommandOutput(es *evidence.Store, store Store, taskID int64, ec 
 			}
 
 			if findingID > 0 {
-				exists, err := store.FindingExists(ctx, findingID)
+				exists, err := store.FindingExists(ctx, taskID, findingID)
 				if err != nil {
 					return errResult("check finding: " + err.Error()), nil
 				}
@@ -523,6 +524,11 @@ var (
 	domainRe = regexp.MustCompile(`\b([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z]{2,})+)\b`)
 )
 
+// extractTargets lists the IPv4 addresses and host names anywhere in
+// command. A dotted word is a host name when it ends in a public suffix or
+// a lab TLD and has no common file extension, so exploit.py is a file; the
+// gate (ExecConfig.Gate) reads one as a host by its place instead, as a
+// network tool's target, a URL's host or a host:port.
 func extractTargets(command string) []string {
 	seen := map[string]bool{}
 	var targets []string
@@ -543,7 +549,7 @@ func extractTargets(command string) []string {
 
 	for _, m := range domainRe.FindAllString(command, -1) {
 		m = strings.ToLower(m)
-		if m == "github.com" || m == "golang.org" {
+		if m == "github.com" || m == "golang.org" || !hostname.KnownSuffix(m) || hostname.FileExt(m) {
 			continue
 		}
 		if !seen[m] {

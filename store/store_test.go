@@ -514,7 +514,7 @@ func TestClaimIntentRace(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)
 	ctx := context.Background()
-	_, id := claimIntentNode(t, s, "claim-race")
+	expID, id := claimIntentNode(t, s, "claim-race")
 
 	const sessions = 8
 	var wg sync.WaitGroup
@@ -527,7 +527,7 @@ func TestClaimIntentRace(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			claim, err := s.ClaimIntent(ctx, id, owner, tools.IntentLease)
+			claim, err := s.ClaimIntent(ctx, expID, id, owner, tools.IntentLease)
 			if err != nil {
 				conflicts <- err
 				return
@@ -571,16 +571,16 @@ func TestClaimIntentRenewal(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)
 	ctx := context.Background()
-	_, id := claimIntentNode(t, s, "claim-renew")
+	expID, id := claimIntentNode(t, s, "claim-renew")
 
-	first, err := s.ClaimIntent(ctx, id, "sess-a", time.Minute)
+	first, err := s.ClaimIntent(ctx, expID, id, "sess-a", time.Minute)
 	if err != nil {
 		t.Fatalf("first claim: %v", err)
 	}
 	if first.Renewed {
 		t.Error("first claim reported as renewal")
 	}
-	second, err := s.ClaimIntent(ctx, id, "sess-a", time.Hour)
+	second, err := s.ClaimIntent(ctx, expID, id, "sess-a", time.Hour)
 	if err != nil {
 		t.Fatalf("renewal: %v", err)
 	}
@@ -591,7 +591,7 @@ func TestClaimIntentRenewal(t *testing.T) {
 		t.Errorf("renewal expiry %v not after first %v", second.ExpiresAt, first.ExpiresAt)
 	}
 
-	_, err = s.ClaimIntent(ctx, id, "sess-b", time.Minute)
+	_, err = s.ClaimIntent(ctx, expID, id, "sess-b", time.Minute)
 	var ce *tools.ClaimConflictError
 	if !errors.As(err, &ce) {
 		t.Fatalf("other session err = %v, want ClaimConflictError", err)
@@ -607,7 +607,7 @@ func TestClaimIntentLeaseExpiry(t *testing.T) {
 	ctx := context.Background()
 	expID, id := claimIntentNode(t, s, "claim-expiry")
 
-	if _, err := s.ClaimIntent(ctx, id, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, id, "sess-a", time.Hour); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
 
@@ -652,7 +652,7 @@ func TestClaimIntentLeaseExpiry(t *testing.T) {
 		t.Errorf("OpenIntents = %v, want expired intent with previous_owner sess-a", ov.OpenIntents)
 	}
 
-	claim, err := s.ClaimIntent(ctx, id, "sess-b", time.Minute)
+	claim, err := s.ClaimIntent(ctx, expID, id, "sess-b", time.Minute)
 	if err != nil {
 		t.Fatalf("takeover of expired claim: %v", err)
 	}
@@ -665,12 +665,12 @@ func TestClaimIntentReleasedOnCompletion(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)
 	ctx := context.Background()
-	_, id := claimIntentNode(t, s, "claim-release")
+	expID, id := claimIntentNode(t, s, "claim-release")
 
-	if _, err := s.ClaimIntent(ctx, id, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, id, "sess-a", time.Hour); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if err := s.UpdateNodeFields(ctx, id, "done", map[string]any{"result": "ok"}); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, id, "done", map[string]any{"result": "ok"}); err != nil {
 		t.Fatalf("UpdateNodeFields: %v", err)
 	}
 	var owner sql.NullString
@@ -683,7 +683,7 @@ func TestClaimIntentReleasedOnCompletion(t *testing.T) {
 		t.Errorf("claim not cleared: owner=%v expires=%v", owner, expires)
 	}
 
-	_, err := s.ClaimIntent(ctx, id, "sess-b", time.Minute)
+	_, err := s.ClaimIntent(ctx, expID, id, "sess-b", time.Minute)
 	if err == nil || !strings.Contains(err.Error(), "must be open") {
 		t.Errorf("claim of done intent err = %v, want 'must be open'", err)
 	}
@@ -698,10 +698,10 @@ func TestClaimIntentNotAnIntent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddNode: %v", err)
 	}
-	if _, err := s.ClaimIntent(ctx, factID, "sess-a", time.Minute); err == nil || !strings.Contains(err.Error(), "not an intent") {
+	if _, err := s.ClaimIntent(ctx, expID, factID, "sess-a", time.Minute); err == nil || !strings.Contains(err.Error(), "not an intent") {
 		t.Errorf("err = %v, want 'not an intent'", err)
 	}
-	if _, err := s.ClaimIntent(ctx, 1<<40, "sess-a", time.Minute); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := s.ClaimIntent(ctx, expID, 1<<40, "sess-a", time.Minute); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("err = %v, want 'not found'", err)
 	}
 }

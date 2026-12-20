@@ -17,7 +17,7 @@ func RegisterExplorationTools(reg *Registry, store Store, explorationID int64) {
 	reg.Register(makeAddIntent(store, explorationID))
 	reg.Register(makeRecordFact(store, explorationID))
 	reg.Register(makeListFacts(store, explorationID))
-	reg.Register(makeNodeDetail(store))
+	reg.Register(makeNodeDetail(store, explorationID))
 	reg.Register(makeAddHint(store, explorationID))
 	reg.Register(makeAckHint(store, explorationID))
 	reg.Register(makeSetGoals(store, explorationID))
@@ -137,7 +137,7 @@ func makeAddIntent(store Store, explorationID int64) Tool {
 
 			checkParents := func(parents []int64) error {
 				for _, p := range parents {
-					n, err := store.NodeDetail(ctx, p)
+					n, err := store.ExplorationNode(ctx, explorationID, p)
 					if err != nil || n == nil {
 						return fmt.Errorf("parent_id %d does not exist", p)
 					}
@@ -300,7 +300,7 @@ func makeRecordFact(store Store, explorationID int64) Tool {
 
 				intent := pid(it.IntentID)
 				if intent > 0 {
-					node, err := store.NodeDetail(ctx, intent)
+					node, err := store.ExplorationNode(ctx, explorationID, intent)
 					if err != nil || node == nil || node.Kind != KindIntent {
 						return 0, fmt.Errorf("intent_id must be an intent of this task")
 					}
@@ -317,7 +317,7 @@ func makeRecordFact(store Store, explorationID int64) Tool {
 			}
 
 			ids, errs := runBatch(a.Facts, recordOne)
-			renewHeldIntents(ctx, store, a.Owner, worked)
+			renewHeldIntents(ctx, store, explorationID, a.Owner, worked)
 			isBatch := len(a.Facts) > 1
 			return singleOrBatchReturn(ids, errs, isBatch, "fact")
 		},
@@ -370,7 +370,7 @@ func makeListFacts(store Store, explorationID int64) Tool {
 	}
 }
 
-func makeNodeDetail(store Store) Tool {
+func makeNodeDetail(store Store, explorationID int64) Tool {
 	return Tool{
 		Name:     "node_detail",
 		Category: CategoryExploration,
@@ -389,7 +389,7 @@ func makeNodeDetail(store Store) Tool {
 			if id <= 0 {
 				return errResult("id is required"), nil
 			}
-			n, err := store.NodeDetail(ctx, id)
+			n, err := store.ExplorationNode(ctx, explorationID, id)
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
@@ -693,12 +693,12 @@ func makeProveGoal(store Store, explorationID int64) Tool {
 				return errResult("goal_id and evidence_id are required"), nil
 			}
 
-			goalNode, err := store.NodeDetail(ctx, goal)
+			goalNode, err := store.ExplorationNode(ctx, explorationID, goal)
 			if err != nil || goalNode == nil || goalNode.Kind != KindGoal {
 				return errResult("goal_id must be a goal node"), nil
 			}
 
-			evidenceNode, err := store.NodeDetail(ctx, ev)
+			evidenceNode, err := store.ExplorationNode(ctx, explorationID, ev)
 			if err != nil || evidenceNode == nil || (evidenceNode.Kind != KindFact && evidenceNode.Kind != KindFinding) {
 				return errResult("evidence_id must be a fact/finding node"), nil
 			}
@@ -730,7 +730,7 @@ func makeProveGoal(store Store, explorationID int64) Tool {
 				}
 			}
 
-			if err := store.ProveGoal(ctx, goal, ev); err != nil {
+			if err := store.ProveGoal(ctx, explorationID, goal, ev); err != nil {
 				if errors.Is(err, ErrDeadEvidence) {
 					return errResult(fmt.Sprintf("prove_goal refused: node %d is dismissed or merged; prove the goal with a live finding or fact", ev)), nil
 				}

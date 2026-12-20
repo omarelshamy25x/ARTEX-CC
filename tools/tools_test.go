@@ -46,7 +46,7 @@ func (m *mockStore) ListFindings(_ context.Context, _ int64) ([]Finding, error) 
 	return nil, nil
 }
 
-func (m *mockStore) FindingExists(_ context.Context, _ int64) (bool, error) {
+func (m *mockStore) FindingExists(_ context.Context, _, _ int64) (bool, error) {
 	return true, nil
 }
 
@@ -71,15 +71,15 @@ func (m *mockStore) UpdateNodeState(_ context.Context, _ int64, _ string) error 
 	return nil
 }
 
-func (m *mockStore) ProveGoal(_ context.Context, _, _ int64) error {
+func (m *mockStore) ProveGoal(_ context.Context, _, _, _ int64) error {
 	return nil
 }
 
-func (m *mockStore) ClaimIntent(_ context.Context, id int64, owner string, lease time.Duration) (*IntentClaim, error) {
+func (m *mockStore) ClaimIntent(_ context.Context, _, id int64, owner string, lease time.Duration) (*IntentClaim, error) {
 	return &IntentClaim{NodeID: id, Owner: owner, ExpiresAt: time.Now().Add(lease)}, nil
 }
 
-func (m *mockStore) RenewIntentClaims(_ context.Context, _ []int64, _ string, _ time.Duration) error {
+func (m *mockStore) RenewIntentClaims(_ context.Context, _ int64, _ []int64, _ string, _ time.Duration) error {
 	return nil
 }
 
@@ -117,6 +117,10 @@ func (m *mockStore) ListNodes(_ context.Context, _ int64, _ string, _ int) ([]No
 
 func (m *mockStore) NodeDetail(_ context.Context, _ int64) (*Node, error) {
 	return &Node{ID: 1, Kind: "fact", State: "confirmed"}, nil
+}
+
+func (m *mockStore) ExplorationNode(ctx context.Context, _, id int64) (*Node, error) {
+	return m.NodeDetail(ctx, id)
 }
 
 func (m *mockStore) AddEdge(_ context.Context, _ int64, _ string, _ int64) error {
@@ -206,7 +210,7 @@ func (m *mockStore) CheckScope(_ context.Context, _ int64, targets []string) ([]
 	return out, nil
 }
 
-func (m *mockStore) UpdateNodeFields(_ context.Context, _ int64, _ string, _ map[string]any) error {
+func (m *mockStore) UpdateNodeFields(_ context.Context, _, _ int64, _ string, _ map[string]any) error {
 	return nil
 }
 
@@ -274,7 +278,7 @@ func (m *mockStore) ListFindingsForReport(_ context.Context, _ int64) ([]ReportF
 	return nil, nil
 }
 
-func (m *mockStore) BindFindingTraffic(_ context.Context, _ int64, _, _, _ string, _ int) error {
+func (m *mockStore) BindFindingTraffic(_ context.Context, _, _ int64, _, _, _ string, _ int) error {
 	return nil
 }
 
@@ -338,11 +342,11 @@ func (m *mockStore) FindPotentialDuplicates(_ context.Context, _ int64, _, _ str
 	return nil, nil
 }
 
-func (m *mockStore) MergeFindings(_ context.Context, _ int64, _ []int64) (*MergedFinding, error) {
+func (m *mockStore) MergeFindings(_ context.Context, _, _ int64, _ []int64) (*MergedFinding, error) {
 	return nil, nil
 }
 
-func (m *mockStore) DismissFinding(_ context.Context, _ int64, _ string) error {
+func (m *mockStore) DismissFinding(_ context.Context, _, _ int64, _ string) error {
 	return nil
 }
 

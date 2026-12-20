@@ -56,7 +56,7 @@ func makeStartIntent(store Store, explorationID int64) Tool {
 				return r, nil
 			}
 
-			node, err := store.NodeDetail(ctx, id)
+			node, err := store.ExplorationNode(ctx, explorationID, id)
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
@@ -74,7 +74,7 @@ func makeStartIntent(store Store, explorationID int64) Tool {
 				return errResult(err.Error()), nil
 			}
 
-			claim, err := store.ClaimIntent(ctx, id, owner, IntentLease)
+			claim, err := store.ClaimIntent(ctx, explorationID, id, owner, IntentLease)
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
@@ -215,7 +215,7 @@ func makeCompleteIntent(store Store, explorationID int64) Tool {
 				return errResult("node_id is required"), nil
 			}
 
-			node, err := store.NodeDetail(ctx, id)
+			node, err := store.ExplorationNode(ctx, explorationID, id)
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
@@ -229,7 +229,7 @@ func makeCompleteIntent(store Store, explorationID int64) Tool {
 				return errResult(fmt.Sprintf("intent %d is %q, must be running or open to complete", id, node.State)), nil
 			}
 			neverStarted := node.State == "open"
-			holder, res, ok := claimToClose(ctx, store, node, a.Owner)
+			holder, res, ok := claimToClose(ctx, store, explorationID, node, a.Owner)
 			if !ok {
 				return res, nil
 			}
@@ -240,7 +240,7 @@ func makeCompleteIntent(store Store, explorationID int64) Tool {
 				merge["result"] = result
 			}
 
-			if err := store.UpdateNodeFields(ctx, id, "done", merge); err != nil {
+			if err := store.UpdateNodeFields(ctx, explorationID, id, "done", merge); err != nil {
 				return errResult(err.Error()), nil
 			}
 			msg := fmt.Sprintf("intent %d marked done", id)
@@ -279,7 +279,7 @@ func makeCancelIntent(store Store, explorationID int64) Tool {
 				return errResult("node_id is required"), nil
 			}
 
-			node, err := store.NodeDetail(ctx, id)
+			node, err := store.ExplorationNode(ctx, explorationID, id)
 			if err != nil {
 				return errResult(err.Error()), nil
 			}
@@ -293,7 +293,7 @@ func makeCancelIntent(store Store, explorationID int64) Tool {
 			if terminalStates[node.State] {
 				return errResult(fmt.Sprintf("intent %d is already %q", id, node.State)), nil
 			}
-			holder, res, ok := claimToClose(ctx, store, node, a.Owner)
+			holder, res, ok := claimToClose(ctx, store, explorationID, node, a.Owner)
 			if !ok {
 				return res, nil
 			}
@@ -304,7 +304,7 @@ func makeCancelIntent(store Store, explorationID int64) Tool {
 				merge["cancel_reason"] = reason
 			}
 
-			if err := store.UpdateNodeFields(ctx, id, "stopped", merge); err != nil {
+			if err := store.UpdateNodeFields(ctx, explorationID, id, "stopped", merge); err != nil {
 				return errResult(err.Error()), nil
 			}
 			return textResult(fmt.Sprintf("intent %d cancelled", id) + closedWithChangesWarning(ctx, store, explorationID, id)), nil
@@ -422,7 +422,7 @@ func identityRequiredDesc() string {
 // closed, so the caller is its holder when it closes and the ownership check
 // is atomic: it fails only while another holder has a live lease, including
 // one taken on an open intent since the caller last looked.
-func claimToClose(ctx context.Context, store Store, node *Node, owner string) (string, Result, bool) {
+func claimToClose(ctx context.Context, store Store, explorationID int64, node *Node, owner string) (string, Result, bool) {
 	holder, err := ClaimOwner(ctx, owner)
 	if err != nil {
 		return "", errResult(err.Error()), false
@@ -430,7 +430,7 @@ func claimToClose(ctx context.Context, store Store, node *Node, owner string) (s
 	if node.State != "open" && node.State != "running" {
 		return holder, Result{}, true
 	}
-	if _, err := store.ClaimIntent(ctx, node.ID, holder, IntentLease); err != nil {
+	if _, err := store.ClaimIntent(ctx, explorationID, node.ID, holder, IntentLease); err != nil {
 		return "", errResult(err.Error()), false
 	}
 	return holder, Result{}, true

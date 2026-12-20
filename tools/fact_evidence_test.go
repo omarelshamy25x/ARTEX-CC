@@ -46,7 +46,9 @@ func (m *captureMockStore) tick() time.Time {
 	return time.Unix(0, m.clock)
 }
 
-func (m *captureMockStore) FindingExists(_ context.Context, _ int64) (bool, error) { return true, nil }
+func (m *captureMockStore) FindingExists(_ context.Context, _, _ int64) (bool, error) {
+	return true, nil
+}
 
 func (m *captureMockStore) IsInScope(_ context.Context, _ int64, _ string) (bool, string, string, error) {
 	return true, "", "", nil
@@ -127,7 +129,7 @@ func (m *captureMockStore) captures() []CommandCapture {
 
 func evidenceTools(es *evidence.Store, ms Store, taskID int64) *Registry {
 	reg := NewRegistry()
-	RegisterEvidenceTools(reg, es, ms, taskID, ExecConfig{}, nil)
+	RegisterEvidenceTools(reg, es, ms, taskID, 1, ExecConfig{}, nil)
 	return reg
 }
 

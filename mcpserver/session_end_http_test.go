@@ -226,12 +226,12 @@ type blockingClaimStore struct {
 	once    sync.Once
 }
 
-func (b *blockingClaimStore) ClaimIntent(ctx context.Context, id int64, owner string, lease time.Duration) (*tools.IntentClaim, error) {
+func (b *blockingClaimStore) ClaimIntent(ctx context.Context, explorationID, id int64, owner string, lease time.Duration) (*tools.IntentClaim, error) {
 	b.once.Do(func() {
 		close(b.started)
 		<-b.proceed
 	})
-	return b.claimStore.ClaimIntent(ctx, id, owner, lease)
+	return b.claimStore.ClaimIntent(ctx, explorationID, id, owner, lease)
 }
 
 func TestInFlightClaimReleasedWhenSessionEnds(t *testing.T) {

@@ -135,7 +135,7 @@ func TestMergeCopiesLocationToPrimaryNodeDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MergeFindings(ctx, primary, []int64{secondary}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, primary, []int64{secondary}); err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
 	want := map[string]any{"method": "GET", "path": "/api/users/{id}", "parameter": "id", "operation": "user"}

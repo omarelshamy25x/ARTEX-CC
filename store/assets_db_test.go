@@ -72,7 +72,7 @@ func TestListAssets_ByID(t *testing.T) {
 	now := time.Now()
 
 	mock.ExpectQuery("SELECT .+ FROM assets WHERE id = ").
-		WithArgs(int64(42)).
+		WithArgs(int64(42), int64(0)).
 		WillReturnRows(sqlmock.NewRows(assetSelectColumns()).AddRow(
 			int64(42), "root_domain", nil, "{1}",
 			"example.com", "example.com", "", nil, nil,
@@ -121,7 +121,7 @@ func TestListAssets_ByIDs(t *testing.T) {
 	}
 
 	mock.ExpectQuery("SELECT .+ FROM assets WHERE id IN").
-		WithArgs(int64(1), int64(2)).
+		WithArgs(int64(1), int64(2), int64(0)).
 		WillReturnRows(rows)
 
 	assets, total, err := s.ListAssets(ctx(), tools.AssetFilter{IDs: []int64{1, 2}})

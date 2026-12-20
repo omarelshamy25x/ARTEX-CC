@@ -62,10 +62,10 @@ func TestHandleReopenNode_Store(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ClaimIntent(ctx, intent, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-a", time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateNodeFields(ctx, intent, "done", map[string]any{"result": "nothing"}); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, intent, "done", map[string]any{"result": "nothing"}); err != nil {
 		t.Fatal(err)
 	}
 	openIntent, err := s.AddNode(ctx, expID, tools.KindIntent, map[string]any{"summary": "open"}, 0, "open", "agent", nil)

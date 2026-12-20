@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -482,6 +483,7 @@ func (s *Store) CheckScope(ctx context.Context, taskID int64, targets []string) 
 		rules = append(rules, companyRules...)
 	}
 
+	spans := cidrSpans(rules)
 	var unscoped []string
 	unscopedLoaded := false
 	out := make([]tools.ScopeCheck, len(targets))
@@ -490,7 +492,7 @@ func (s *Store) CheckScope(ctx context.Context, taskID int64, targets []string) 
 			out[i] = tools.ScopeCheck{Reason: "could not parse target"}
 			continue
 		}
-		if c, ok := matchScopeRules(host, rules); ok {
+		if c, ok := matchScopeRules(host, rules, spans); ok {
 			out[i] = c
 			continue
 		}
@@ -510,6 +512,7 @@ func (s *Store) CheckScope(ctx context.Context, taskID int64, targets []string) 
 // caller that checks too many hosts to query the database for each.
 type Scope struct {
 	rules    []scopeCheckRule
+	spans    []addrSpan
 	unscoped []string
 	// missing is the task id when the task does not exist, as after
 	// delete_engagement; such a scope allows nothing.
@@ -541,6 +544,7 @@ func (s *Store) LoadScope(ctx context.Context, taskID int64) (*Scope, error) {
 		return nil, err
 	}
 	sc.rules = append(taskRules, companyRules...)
+	sc.spans = cidrSpans(sc.rules)
 	if sc.unscoped, err = s.companiesWithoutHostScope(ctx, taskID); err != nil {
 		return nil, err
 	}
@@ -555,7 +559,7 @@ func (sc *Scope) Check(host string) tools.ScopeCheck {
 	if sc.missing > 0 {
 		return tools.ScopeCheck{Reason: fmt.Sprintf("engagement %d does not exist", sc.missing)}
 	}
-	if c, ok := matchScopeRules(host, sc.rules); ok {
+	if c, ok := matchScopeRules(host, sc.rules, sc.spans); ok {
 		return c
 	}
 	return unmatchedScope(sc.rules, sc.unscoped)
@@ -582,8 +586,14 @@ func asciiHost(host string) string {
 	return host
 }
 
-func matchScopeRules(host string, rules []scopeCheckRule) (tools.ScopeCheck, bool) {
+func matchScopeRules(host string, rules []scopeCheckRule, spans []addrSpan) (tools.ScopeCheck, bool) {
 	host = asciiHost(host)
+	if lo, hi, ok := addrRange(host); ok {
+		if !rangeCovered(lo, hi, spans) {
+			return tools.ScopeCheck{}, false
+		}
+		return tools.ScopeCheck{InScope: true, Reason: "every address lies inside the CIDR rules"}, true
+	}
 	ip := net.ParseIP(host)
 	for _, r := range rules {
 		if ip != nil && r.net != nil {
@@ -597,6 +607,92 @@ func matchScopeRules(host string, rules []scopeCheckRule) (tools.ScopeCheck, boo
 		}
 	}
 	return tools.ScopeCheck{}, false
+}
+
+// addrRange reads a target that names a block of addresses, a CIDR block
+// such as 10.0.0.0/16 or a range such as 10.0.0.1-10.0.0.254, as its lowest
+// and highest address.
+func addrRange(host string) (lo, hi netip.Addr, ok bool) {
+	if p, err := netip.ParsePrefix(host); err == nil {
+		return p.Masked().Addr(), lastAddr(p), true
+	}
+	from, to, found := strings.Cut(host, "-")
+	if !found {
+		return lo, hi, false
+	}
+	lo, err1 := netip.ParseAddr(from)
+	hi, err2 := netip.ParseAddr(to)
+	if err1 != nil || err2 != nil || lo.Is4() != hi.Is4() {
+		return lo, hi, false
+	}
+	if hi.Less(lo) {
+		lo, hi = hi, lo
+	}
+	return lo, hi, true
+}
+
+// addrSpan is the first and last address of a CIDR rule.
+type addrSpan struct{ first, last netip.Addr }
+
+// cidrSpans lists the CIDR rules' spans sorted by their first address, as
+// rangeCovered takes them.
+func cidrSpans(rules []scopeCheckRule) []addrSpan {
+	var spans []addrSpan
+	for _, r := range rules {
+		if p, ok := netipPrefix(r.net); ok {
+			spans = append(spans, addrSpan{p.Masked().Addr(), lastAddr(p)})
+		}
+	}
+	slices.SortFunc(spans, func(a, b addrSpan) int { return a.first.Compare(b.first) })
+	return spans
+}
+
+// rangeCovered reports whether the spans, sorted as cidrSpans gives them,
+// together hold every address from lo to hi: they leave no gap from lo on
+// before one reaches hi.
+func rangeCovered(lo, hi netip.Addr, spans []addrSpan) bool {
+	next := lo
+	for _, sp := range spans {
+		if sp.first.Is4() != lo.Is4() {
+			continue
+		}
+		if next.Less(sp.first) {
+			return false
+		}
+		if sp.last.Compare(next) >= 0 {
+			if sp.last.Compare(hi) >= 0 {
+				return true
+			}
+			next = sp.last.Next()
+		}
+	}
+	return false
+}
+
+// lastAddr is the highest address in p.
+func lastAddr(p netip.Prefix) netip.Addr {
+	b := p.Masked().Addr().AsSlice()
+	for i := p.Bits(); i < len(b)*8; i++ {
+		b[i/8] |= 0x80 >> (i % 8)
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a
+}
+
+func netipPrefix(n *net.IPNet) (netip.Prefix, bool) {
+	if n == nil {
+		return netip.Prefix{}, false
+	}
+	a, ok := netip.AddrFromSlice(n.IP)
+	if !ok {
+		return netip.Prefix{}, false
+	}
+	bits, _ := n.Mask.Size()
+	a = a.Unmap()
+	if a.Is4() && bits > 32 {
+		bits -= 96
+	}
+	return netip.PrefixFrom(a, bits), true
 }
 
 // unmatchedScope is the answer for a target no rule matches, given the

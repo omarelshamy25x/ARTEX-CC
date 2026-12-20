@@ -57,7 +57,7 @@ func TestDismissSoleProofReopensGoal(t *testing.T) {
 	f, node := addTestFinding(t, s, taskID, expID)
 	goal := provedGoal(t, s, expID, node)
 
-	if err := s.DismissFinding(context.Background(), f, "false positive"); err != nil {
+	if err := s.DismissFinding(context.Background(), taskID, f, "false positive"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
 	if got := goalState(t, s, goal); got != "open" {
@@ -73,7 +73,7 @@ func TestDismissWithOtherValidProofKeepsGoalMet(t *testing.T) {
 	_, n2 := addTestFinding(t, s, taskID, expID)
 	goal := provedGoal(t, s, expID, n1, n2)
 
-	if err := s.DismissFinding(context.Background(), f1, "false positive"); err != nil {
+	if err := s.DismissFinding(context.Background(), taskID, f1, "false positive"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
 	if got := goalState(t, s, goal); got != "met" {
@@ -91,7 +91,7 @@ func TestDismissAfterEarlierDismissalReopensGoal(t *testing.T) {
 	goal := provedGoal(t, s, expID, n1, n2)
 
 	for _, f := range []int64{f1, f2} {
-		if err := s.DismissFinding(ctx, f, "false positive"); err != nil {
+		if err := s.DismissFinding(ctx, taskID, f, "false positive"); err != nil {
 			t.Fatalf("DismissFinding(%d): %v", f, err)
 		}
 	}
@@ -109,7 +109,7 @@ func TestMergeMovesProofToPrimary(t *testing.T) {
 	secondary, secondaryNode := addTestFinding(t, s, taskID, expID)
 	goal := provedGoal(t, s, expID, secondaryNode)
 
-	if _, err := s.MergeFindings(ctx, primary, []int64{secondary}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, primary, []int64{secondary}); err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
 	if got := goalState(t, s, goal); got != "met" {
@@ -125,7 +125,7 @@ func TestMergeMovesProofToPrimary(t *testing.T) {
 		t.Errorf("proves edge source = %d, want primary node %d", src, primaryNode)
 	}
 
-	if err := s.DismissFinding(ctx, primary, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, primary, "false positive"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
 	if got := goalState(t, s, goal); got != "open" {
@@ -150,7 +150,7 @@ func TestConcurrentDismissOfBothProofsReopensGoal(t *testing.T) {
 		for _, f := range []int64{f1, f2} {
 			wg.Go(func() {
 				<-start
-				errs <- s.DismissFinding(ctx, f, "false positive")
+				errs <- s.DismissFinding(ctx, taskID, f, "false positive")
 			})
 		}
 		close(start)
@@ -180,14 +180,14 @@ func TestProveGoalRefusesDeadFinding(t *testing.T) {
 		t.Fatalf("UpdateNodeState: %v", err)
 	}
 
-	if err := s.DismissFinding(ctx, dismissed, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, dismissed, "false positive"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
-	if _, err := s.MergeFindings(ctx, primary, []int64{merged}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, primary, []int64{merged}); err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
 	for _, node := range []int64{dismissedNode, mergedNode} {
-		if err := s.ProveGoal(ctx, goal, node); !errors.Is(err, tools.ErrDeadEvidence) {
+		if err := s.ProveGoal(ctx, expID, goal, node); !errors.Is(err, tools.ErrDeadEvidence) {
 			t.Errorf("ProveGoal(node %d) = %v, want ErrDeadEvidence", node, err)
 		}
 	}
@@ -195,7 +195,7 @@ func TestProveGoalRefusesDeadFinding(t *testing.T) {
 		t.Fatalf("goal state after refused proofs = %q, want open", got)
 	}
 
-	if err := s.ProveGoal(ctx, goal, primaryNode); err != nil {
+	if err := s.ProveGoal(ctx, expID, goal, primaryNode); err != nil {
 		t.Fatalf("ProveGoal(live): %v", err)
 	}
 	if got := goalState(t, s, goal); got != "met" {
@@ -229,7 +229,7 @@ func TestConcurrentOppositeMergesLeaveOneLive(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, errs[j] = s.MergeFindings(ctx, pair[0], []int64{pair[1]})
+				_, errs[j] = s.MergeFindings(ctx, taskID, pair[0], []int64{pair[1]})
 			}()
 		}
 		wg.Wait()
@@ -264,10 +264,10 @@ func TestMergeIntoMergedPrimaryResolvesRoot(t *testing.T) {
 	c, cNode := addTestFinding(t, s, taskID, expID)
 	goal := provedGoal(t, s, expID, cNode)
 
-	if _, err := s.MergeFindings(ctx, b, []int64{a}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, b, []int64{a}); err != nil {
 		t.Fatalf("merge a into b: %v", err)
 	}
-	merged, err := s.MergeFindings(ctx, a, []int64{b, c})
+	merged, err := s.MergeFindings(ctx, taskID, a, []int64{b, c})
 	if err != nil {
 		t.Fatalf("merge into merged a: %v", err)
 	}
@@ -298,13 +298,13 @@ func TestMergeSkipsDeadSecondaries(t *testing.T) {
 	gone, _ := addTestFinding(t, s, taskID, expID)
 	fp, _ := addTestFinding(t, s, taskID, expID)
 
-	if _, err := s.MergeFindings(ctx, other, []int64{gone}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, other, []int64{gone}); err != nil {
 		t.Fatalf("merge gone into other: %v", err)
 	}
-	if err := s.DismissFinding(ctx, fp, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, fp, "false positive"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
-	merged, err := s.MergeFindings(ctx, p, []int64{gone, fp, p})
+	merged, err := s.MergeFindings(ctx, taskID, p, []int64{gone, fp, p})
 	if err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
@@ -332,13 +332,13 @@ func TestMergeIntoDismissedRootFails(t *testing.T) {
 	b, _ := addTestFinding(t, s, taskID, expID)
 	c, _ := addTestFinding(t, s, taskID, expID)
 
-	if _, err := s.MergeFindings(ctx, b, []int64{a}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, b, []int64{a}); err != nil {
 		t.Fatalf("merge a into b: %v", err)
 	}
-	if err := s.DismissFinding(ctx, b, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, b, "false positive"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
-	_, err := s.MergeFindings(ctx, a, []int64{c})
+	_, err := s.MergeFindings(ctx, taskID, a, []int64{c})
 	if err == nil || !strings.Contains(err.Error(), "dismissed") {
 		t.Fatalf("err = %v, want dismissed primary error", err)
 	}
@@ -355,10 +355,10 @@ func TestMergeSkipsResolvedPrimary(t *testing.T) {
 	a, _ := addTestFinding(t, s, taskID, expID)
 	b, _ := addTestFinding(t, s, taskID, expID)
 
-	if _, err := s.MergeFindings(ctx, b, []int64{a}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, b, []int64{a}); err != nil {
 		t.Fatalf("merge a into b: %v", err)
 	}
-	merged, err := s.MergeFindings(ctx, a, []int64{b})
+	merged, err := s.MergeFindings(ctx, taskID, a, []int64{b})
 	if err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
@@ -378,13 +378,13 @@ func TestMergeFollowsChainToRoot(t *testing.T) {
 	c, _ := addTestFinding(t, s, taskID, expID)
 	d, _ := addTestFinding(t, s, taskID, expID)
 
-	if _, err := s.MergeFindings(ctx, b, []int64{a}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, b, []int64{a}); err != nil {
 		t.Fatalf("merge a into b: %v", err)
 	}
-	if _, err := s.MergeFindings(ctx, c, []int64{b}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, c, []int64{b}); err != nil {
 		t.Fatalf("merge b into c: %v", err)
 	}
-	merged, err := s.MergeFindings(ctx, a, []int64{d})
+	merged, err := s.MergeFindings(ctx, taskID, a, []int64{d})
 	if err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
@@ -410,7 +410,7 @@ func TestMergeChainCycleFails(t *testing.T) {
 		t.Fatalf("create cycle: %v", err)
 	}
 
-	_, err := s.MergeFindings(ctx, a, []int64{c})
+	_, err := s.MergeFindings(ctx, taskID, a, []int64{c})
 	if err == nil || !strings.Contains(err.Error(), "cycle") {
 		t.Fatalf("err = %v, want cycle error", err)
 	}
@@ -429,7 +429,7 @@ func TestConcurrentMergesAlongChainDoNotDeadlock(t *testing.T) {
 		low, _ := addTestFinding(t, s, taskID, expID)
 		mid, _ := addTestFinding(t, s, taskID, expID)
 		high, _ := addTestFinding(t, s, taskID, expID)
-		if _, err := s.MergeFindings(ctx, low, []int64{mid}); err != nil {
+		if _, err := s.MergeFindings(ctx, taskID, low, []int64{mid}); err != nil {
 			t.Fatalf("round %d: merge mid into low: %v", round, err)
 		}
 
@@ -439,7 +439,7 @@ func TestConcurrentMergesAlongChainDoNotDeadlock(t *testing.T) {
 		for _, m := range [][2]int64{{mid, high}, {low, mid}} {
 			wg.Go(func() {
 				<-start
-				_, err := s.MergeFindings(ctx, m[0], []int64{m[1]})
+				_, err := s.MergeFindings(ctx, taskID, m[0], []int64{m[1]})
 				errs <- err
 			})
 		}
@@ -479,7 +479,7 @@ func TestConcurrentMergesOverSharedGoalsDoNotDeadlock(t *testing.T) {
 		for _, m := range [][3]int64{{p1, s1, s2}, {p2, s3, s4}} {
 			wg.Go(func() {
 				<-start
-				_, err := s.MergeFindings(ctx, m[0], m[1:])
+				_, err := s.MergeFindings(ctx, taskID, m[0], m[1:])
 				errs <- err
 			})
 		}
@@ -516,11 +516,11 @@ func TestConcurrentMergeAndProveGoalDoNotDeadlock(t *testing.T) {
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			<-start
-			_, mergeErr = s.MergeFindings(ctx, primary, []int64{s1, s2})
+			_, mergeErr = s.MergeFindings(ctx, taskID, primary, []int64{s1, s2})
 		})
 		wg.Go(func() {
 			<-start
-			proveErr = s.ProveGoal(ctx, goal, n2)
+			proveErr = s.ProveGoal(ctx, expID, goal, n2)
 		})
 		close(start)
 		wg.Wait()
@@ -552,7 +552,7 @@ func TestConcurrentCrossedProveGoalsDoNotDeadlock(t *testing.T) {
 		for _, p := range [][2]int64{{g1, g2}, {g2, g1}} {
 			wg.Go(func() {
 				<-start
-				errs <- s.ProveGoal(ctx, p[0], p[1])
+				errs <- s.ProveGoal(ctx, expID, p[0], p[1])
 			})
 		}
 		close(start)

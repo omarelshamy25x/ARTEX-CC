@@ -212,7 +212,8 @@ func (c *compiled) spans(value string) []span {
 // percent escape (%3D) or backslash escape (\n, ") just before the match
 // counts as a boundary, since its last character belongs to the escape, not
 // to a word; letters, digits and _ otherwise join words, so x_Secret123 and
-// 1Secret123 are not matches.
+// 1Secret123 are not matches. Chinese, Japanese and Korean text runs words
+// together without spaces, so its letters never join a word.
 func atBoundary(value string, s, e int) bool {
 	first, _ := utf8.DecodeRuneInString(value[s:e])
 	if isWord(first) && s > 0 && !endsWithEscape(value[:s]) {
@@ -258,7 +259,19 @@ func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
-func isWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+func isWord(r rune) bool {
+	if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) || cjkMark(r) {
+		return false
+	}
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// cjkMark reports the letters of script Common that are written inside CJK
+// text: the prolonged sound mark, the half-width prolonged sound mark, the
+// half-width voiced and semi-voiced sound marks, and the closing mark 〆.
+func cjkMark(r rune) bool {
+	return r == 0x30FC || r == 0xFF70 || r == 0xFF9E || r == 0xFF9F || r == 0x3006
+}
 
 func (e *Engine) replace(c *compiled, v string) string {
 	switch c.action {

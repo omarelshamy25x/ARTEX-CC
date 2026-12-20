@@ -494,6 +494,7 @@ func (r *Runner) Start(ctx context.Context, id, model, agent, systemPrompt strin
 		"--mcp-config", mcpConfig,
 		"--strict-mcp-config",
 		"--settings", settingsFile,
+		"--disallowedTools", "Monitor",
 		"--allowedTools", "mcp__artex__*",
 	}
 	args = append(args, r.shellArgs()...)

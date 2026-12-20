@@ -116,8 +116,10 @@ func (n *jnode) encode(b *bytes.Buffer) {
 
 // JSON applies the body:json rules. Rules match scalar values by the key of
 // their member (array elements take the key of the array) and their path. A
-// rule that matches an object or array by key or path alone, with no regex
-// or values, acts on the whole of it as compact JSON text. A body that is too
+// rule with a regex or values and none of keys, except_keys or json_paths
+// also matches object keys; one that drops a key drops its member. A rule
+// that matches an object or array by key or path alone, with no regex or
+// values, acts on the whole of it as compact JSON text. A body that is too
 // large or not JSON is replaced by SkippedMarker when any body:json rule
 // exists. An unchanged body is returned as given; a changed one is compact.
 func (e *Engine) JSON(body []byte) ([]byte, Report) {
@@ -180,21 +182,43 @@ func (e *Engine) walk(n *jnode, key string, path []pathSeg, rep *Report) (*jnode
 	for i, kid := range n.kids {
 		k := key
 		seg := pathSeg{idx: i, isIdx: true}
+		var name, raw string
 		if n.kind == '{' {
 			k = n.keys[i]
 			seg = pathSeg{key: k}
+			out, drop, r := e.apply(e.keyMask, e.keyAllow, k)
+			rep.add(r)
+			if drop {
+				continue
+			}
+			name, raw = k, n.raws[i]
+			if r.Redacted+r.Skipped > 0 {
+				b, _ := json.Marshal(out)
+				name, raw = out, string(b)
+			}
 		}
 		out, drop := e.walk(kid, k, append(path[:len(path):len(path)], seg), rep)
 		if drop {
 			continue
 		}
 		if n.kind == '{' {
-			keys = append(keys, n.keys[i])
-			raws = append(raws, n.raws[i])
+			keys = append(keys, name)
+			raws = append(raws, raw)
 		}
 		kids = append(kids, out)
 	}
 	return &jnode{kind: n.kind, keys: keys, raws: raws, kids: kids}, false
+}
+
+// keyRules returns the body:json rules that match object keys.
+func keyRules(rules []*compiled) []*compiled {
+	var out []*compiled
+	for _, c := range rules {
+		if c.in[LocJSON] && c.valueMatched() && len(c.keys) == 0 && len(c.except) == 0 && len(c.paths) == 0 {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (e *Engine) wholeAllowed(key string, path []pathSeg) bool {

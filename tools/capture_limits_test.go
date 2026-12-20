@@ -32,7 +32,7 @@ func runCapture(t *testing.T, ec ExecConfig, command string) (captureResult, str
 	t.Helper()
 	es := newEvidenceStore(t)
 	reg := NewRegistry()
-	RegisterEvidenceTools(reg, es, &evidenceMockStore{findingExists: true, inScope: true}, 1, ec, nil)
+	RegisterEvidenceTools(reg, es, &evidenceMockStore{findingExists: true, inScope: true}, 1, 1, ec, nil)
 	tool, _ := reg.Lookup("capture_command_output")
 	in, _ := json.Marshal(map[string]any{"finding_id": 1, "command": command})
 	r, err := tool.Run(context.Background(), in)
@@ -145,7 +145,7 @@ func TestCaptureCommandOutputShutdown(t *testing.T) {
 
 	es := newEvidenceStore(t)
 	reg := NewRegistry()
-	RegisterEvidenceTools(reg, es, &evidenceMockStore{findingExists: true, inScope: true}, 1, ExecConfig{}, nil)
+	RegisterEvidenceTools(reg, es, &evidenceMockStore{findingExists: true, inScope: true}, 1, 1, ExecConfig{}, nil)
 	tool, _ := reg.Lookup("capture_command_output")
 	started := filepath.Join(t.TempDir(), "started")
 	in, _ := json.Marshal(map[string]any{"finding_id": 1, "command": "touch " + started + "; sleep 10"})

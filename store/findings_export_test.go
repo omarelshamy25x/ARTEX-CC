@@ -56,10 +56,10 @@ func TestFindingMergeStateExportImport(t *testing.T) {
 		return id
 	}
 	a, b, c := add("A"), add("B"), add("C")
-	if _, err := s.MergeFindings(ctx, a, []int64{b}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, a, []int64{b}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DismissFinding(ctx, c, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, c, "false positive"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +93,7 @@ func TestFindingMergeStateExportImport(t *testing.T) {
 		t.Errorf("imported C = dismissed %v reason %q status %q", newC.Dismissed, newC.DismissReason, newC.Status)
 	}
 
-	merged, err := s.MergeFindings(ctx, newB.ID, []int64{newC.ID})
+	merged, err := s.MergeFindings(ctx, newTaskID, newB.ID, []int64{newC.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestFindingLocationExportImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	dismissed := add("dismissed", 0, fp)
-	if err := s.DismissFinding(ctx, dismissed, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, dismissed, "false positive"); err != nil {
 		t.Fatal(err)
 	}
 	merged := add("merged", 0, fp)
@@ -338,7 +338,7 @@ func TestFindingLocationExportImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MergeFindings(ctx, owner, []int64{merged}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, owner, []int64{merged}); err != nil {
 		t.Fatal(err)
 	}
 	add("holder", 0, fp)

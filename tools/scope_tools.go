@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-func RegisterScopeTools(reg *Registry, store Store, taskID int64) {
-	reg.Register(makeRecordCoverage(store, taskID))
+func RegisterScopeTools(reg *Registry, store Store, taskID, explorationID int64) {
+	reg.Register(makeRecordCoverage(store, taskID, explorationID))
 	reg.Register(makeCheckScope(store, taskID))
 }
 
@@ -109,7 +109,7 @@ var discoveryChecklistGuide = fmt.Sprintf("a wordlist run of at least %d entries
 
 const discoveryFallback = "Until those are done, record needs_follow_up, or not_applicable with a reason when discovery is out of scope or not permitted."
 
-func makeRecordCoverage(store Store, taskID int64) Tool {
+func makeRecordCoverage(store Store, taskID, explorationID int64) Tool {
 	return Tool{
 		Name:     "record_coverage",
 		Category: CategoryAssets,
@@ -163,7 +163,7 @@ func makeRecordCoverage(store Store, taskID int64) Tool {
 			if err := store.RecordCoverage(ctx, taskID, e); err != nil {
 				return errResult(err.Error()), nil
 			}
-			renewHeldIntents(ctx, store, a.Owner, []int64{e.IntentID})
+			renewHeldIntents(ctx, store, explorationID, a.Owner, []int64{e.IntentID})
 			return textResult("recorded"), nil
 		},
 	}

@@ -178,9 +178,11 @@ Claude calls check_scope({target: "93.184.216.40"})
 {"in_scope":true,"matching_rule":"93.184.216.0/24","reason":"IP matches CIDR rule"}
 ```
 
-`insert_assets`, the `enrich_*` tools, `traffic_replay` and
-`capture_command_output` refuse targets outside the scope. If Claude needs to
-go further, `add_task_scope` only records a `pending` entry, which is not
+`insert_assets`, the `enrich_*` tools and `traffic_replay` refuse targets
+outside the scope, and `capture_command_output` refuses a command that names
+one. A host the command only builds at run time is left to
+[executor egress](/docs/web-ui/#executor-egress). If Claude needs to go
+further, `add_task_scope` only records a `pending` entry, which is not
 enforced until you approve it on the Scope tab (unless the engagement has
 [agent scope auto-approve](/docs/web-ui/#agent-scope-auto-approve) on).
 

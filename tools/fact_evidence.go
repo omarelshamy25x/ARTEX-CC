@@ -275,7 +275,7 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-func makeBindFactEvidence(es *evidence.Store, store Store, taskID int64) Tool {
+func makeBindFactEvidence(es *evidence.Store, store Store, taskID, explorationID int64) Tool {
 	return Tool{
 		Name:     "bind_fact_evidence",
 		Category: CategoryExploration,
@@ -308,7 +308,7 @@ func makeBindFactEvidence(es *evidence.Store, store Store, taskID int64) Tool {
 			if factID <= 0 || evidenceID == "" {
 				return errResult("fact_id and evidence_id are required"), nil
 			}
-			node, err := store.NodeDetail(ctx, factID)
+			node, err := store.ExplorationNode(ctx, explorationID, factID)
 			if err != nil || node == nil || node.Kind != KindFact {
 				return errResult("fact_id must be a fact node"), nil
 			}
@@ -339,7 +339,7 @@ func makeBindFactEvidence(es *evidence.Store, store Store, taskID int64) Tool {
 					"quote output lines the target produced rather than ones repeating a command, or prove the goal with a finding", factID, why)), nil
 			}
 			merge, observed := verifiedFields(node, FactVerifiedEvidence, evidenceID)
-			if err := store.UpdateNodeFields(ctx, factID, "", merge); err != nil {
+			if err := store.UpdateNodeFields(ctx, explorationID, factID, "", merge); err != nil {
 				return errResult("bind_fact_evidence failed: " + err.Error()), nil
 			}
 			return textResult(verifiedMessage(factID, "the output of evidence "+evidenceID, observed)), nil

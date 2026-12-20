@@ -119,6 +119,10 @@ func (m *statefulMock) NodeDetail(_ context.Context, id int64) (*Node, error) {
 	return nil, nil
 }
 
+func (m *statefulMock) ExplorationNode(ctx context.Context, _, id int64) (*Node, error) {
+	return m.NodeDetail(ctx, id)
+}
+
 func (m *statefulMock) UpdateNodeState(_ context.Context, id int64, state string) error {
 	for i := range m.nodes {
 		if m.nodes[i].ID == id {
@@ -128,7 +132,7 @@ func (m *statefulMock) UpdateNodeState(_ context.Context, id int64, state string
 	return nil
 }
 
-func (m *statefulMock) UpdateNodeFields(_ context.Context, id int64, state string, merge map[string]any) error {
+func (m *statefulMock) UpdateNodeFields(_ context.Context, _, id int64, state string, merge map[string]any) error {
 	for i := range m.nodes {
 		if m.nodes[i].ID == id {
 			m.nodes[i].State = state
@@ -165,7 +169,7 @@ func (m *statefulMock) ListFindings(_ context.Context, _ int64) ([]Finding, erro
 	return m.findings, nil
 }
 
-func (m *statefulMock) MergeFindings(_ context.Context, primaryID int64, secondaryIDs []int64) (*MergedFinding, error) {
+func (m *statefulMock) MergeFindings(_ context.Context, _, primaryID int64, secondaryIDs []int64) (*MergedFinding, error) {
 	sec := make(map[int64]bool, len(secondaryIDs))
 	for _, id := range secondaryIDs {
 		sec[id] = true
@@ -187,7 +191,7 @@ func (m *statefulMock) MergeFindings(_ context.Context, primaryID int64, seconda
 	return &MergedFinding{ID: primaryID, Status: "open"}, nil
 }
 
-func (m *statefulMock) DismissFinding(_ context.Context, id int64, reason string) error {
+func (m *statefulMock) DismissFinding(_ context.Context, _, id int64, reason string) error {
 	for i := range m.findings {
 		if m.findings[i].ID == id {
 			m.findings[i].Dismissed = true

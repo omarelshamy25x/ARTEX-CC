@@ -82,14 +82,14 @@ func (m *mockStore) AddFinding(context.Context, tools.FindingInput) (int64, int6
 func (m *mockStore) ListFindings(_ context.Context, _ int64) ([]tools.Finding, error) {
 	return m.listFindings, m.listFindingsErr
 }
-func (m *mockStore) FindingExists(context.Context, int64) (bool, error) { return false, nil }
+func (m *mockStore) FindingExists(context.Context, int64, int64) (bool, error) { return true, nil }
 func (m *mockStore) FindPotentialDuplicates(context.Context, int64, string, string, []int64) ([]tools.Finding, error) {
 	return nil, nil
 }
-func (m *mockStore) MergeFindings(context.Context, int64, []int64) (*tools.MergedFinding, error) {
+func (m *mockStore) MergeFindings(context.Context, int64, int64, []int64) (*tools.MergedFinding, error) {
 	return nil, nil
 }
-func (m *mockStore) DismissFinding(_ context.Context, _ int64, _ string) error {
+func (m *mockStore) DismissFinding(_ context.Context, _, _ int64, _ string) error {
 	return m.dismissErr
 }
 func (m *mockStore) GraphOverview(_ context.Context, _ int64) (*tools.Overview, error) {
@@ -102,10 +102,10 @@ func (m *mockStore) AddFact(context.Context, int64, int64, map[string]any, []int
 	return m.addNodeID, m.addNodeErr
 }
 func (m *mockStore) UpdateNodeState(context.Context, int64, string) error { return nil }
-func (m *mockStore) ClaimIntent(context.Context, int64, string, time.Duration) (*tools.IntentClaim, error) {
+func (m *mockStore) ClaimIntent(context.Context, int64, int64, string, time.Duration) (*tools.IntentClaim, error) {
 	return nil, nil
 }
-func (m *mockStore) RenewIntentClaims(context.Context, []int64, string, time.Duration) error {
+func (m *mockStore) RenewIntentClaims(context.Context, int64, []int64, string, time.Duration) error {
 	return nil
 }
 func (m *mockStore) ListChanges(context.Context, int64, int64, tools.ChangeCursor, int) ([]tools.Change, error) {
@@ -134,7 +134,10 @@ func (m *mockStore) ListNodes(_ context.Context, _ int64, _ string, _ int) ([]to
 }
 func (m *mockStore) NodeDetail(context.Context, int64) (*tools.Node, error) { return nil, nil }
 func (m *mockStore) AddEdge(context.Context, int64, string, int64) error    { return nil }
-func (m *mockStore) ProveGoal(context.Context, int64, int64) error          { return nil }
+func (m *mockStore) ProveGoal(context.Context, int64, int64, int64) error   { return nil }
+func (m *mockStore) ExplorationNode(context.Context, int64, int64) (*tools.Node, error) {
+	return nil, nil
+}
 func (m *mockStore) Frontier(context.Context, int64, int) ([]tools.Node, error) {
 	return nil, nil
 }
@@ -204,7 +207,7 @@ func (m *mockStore) ListEngagements(context.Context) ([]tools.EngagementSummary,
 func (m *mockStore) GetEngagement(context.Context, int64) (*tools.EngagementDetail, error) {
 	return nil, nil
 }
-func (m *mockStore) BindFindingTraffic(context.Context, int64, string, string, string, int) error {
+func (m *mockStore) BindFindingTraffic(context.Context, int64, int64, string, string, string, int) error {
 	return nil
 }
 func (m *mockStore) ListFindingTraffic(_ context.Context, _ int64) ([]tools.TrafficBinding, error) {
@@ -243,7 +246,7 @@ func (m *mockStore) ListActivity(_ context.Context, _ int64, _ tools.ActivityFil
 func (m *mockStore) ListFindingsForReport(context.Context, int64) ([]tools.ReportFinding, error) {
 	return nil, nil
 }
-func (m *mockStore) UpdateNodeFields(context.Context, int64, string, map[string]any) error {
+func (m *mockStore) UpdateNodeFields(context.Context, int64, int64, string, map[string]any) error {
 	return nil
 }
 func (m *mockStore) ReopenNode(_ context.Context, _, id int64, _, _ string) (*tools.ReopenResult, error) {

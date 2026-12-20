@@ -71,7 +71,7 @@ func TestAddFindingRefusesLiveFingerprintDB(t *testing.T) {
 		}
 	}
 
-	if err := s.DismissFinding(ctx, first, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, first, "false positive"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
 	second, err := addFingerprinted(t, s, taskID, expID, 0, "fp-a")
@@ -83,7 +83,7 @@ func TestAddFindingRefusesLiveFingerprintDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MergeFindings(ctx, primary, []int64{second}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, primary, []int64{second}); err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
 	if _, err := addFingerprinted(t, s, taskID, expID, 0, "fp-a"); err != nil {
@@ -123,13 +123,13 @@ func TestMergeMovesFingerprintToPrimaryDB(t *testing.T) {
 	taskID, expID := testEngagement(t, s, "fingerprint-merge")
 
 	dismissed := addAt(t, s, taskID, expID, "fp-m", "/dismissed")
-	if err := s.DismissFinding(ctx, dismissed, "false positive"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, dismissed, "false positive"); err != nil {
 		t.Fatal(err)
 	}
 	primary := addAt(t, s, taskID, expID, "", "")
 	low := addAt(t, s, taskID, expID, "fp-m", "/low")
 	high := addAt(t, s, taskID, expID, "fp-n", "/high")
-	if _, err := s.MergeFindings(ctx, primary, []int64{high, low}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, primary, []int64{high, low}); err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
 	if fp, path := findingFingerprint(t, s, primary), findingPath(t, s, primary); fp != "fp-m" || path != "/low" {
@@ -144,7 +144,7 @@ func TestMergeMovesFingerprintToPrimaryDB(t *testing.T) {
 
 	owner := addAt(t, s, taskID, expID, "fp-p", "/owner")
 	other := addAt(t, s, taskID, expID, "fp-q", "/other")
-	if _, err := s.MergeFindings(ctx, owner, []int64{other}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, owner, []int64{other}); err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
 	if fp, path := findingFingerprint(t, s, owner), findingPath(t, s, owner); fp != "fp-p" || path != "/owner" {
@@ -160,21 +160,12 @@ func TestMergeLeavesPrimaryKeylessDB(t *testing.T) {
 	s := testDB(t)
 	ctx := context.Background()
 	taskID, expID := testEngagement(t, s, "fingerprint-merge-keep")
-	otherTask, otherExp := testEngagement(t, s, "fingerprint-merge-other")
 	wantKeyless := func(what string, id int64, path string) {
 		t.Helper()
 		if fp, p := findingFingerprint(t, s, id), findingPath(t, s, id); fp != "" || p != path {
 			t.Errorf("%s: primary has fingerprint %q at %q, want none at %q", what, fp, p, path)
 		}
 	}
-
-	addAt(t, s, otherTask, otherExp, "fp-x", "/held")
-	crossPrimary := addAt(t, s, otherTask, otherExp, "", "")
-	crossSecondary := addAt(t, s, taskID, expID, "fp-x", "/elsewhere")
-	if _, err := s.MergeFindings(ctx, crossPrimary, []int64{crossSecondary}); err != nil {
-		t.Fatalf("merging across engagements: %v", err)
-	}
-	wantKeyless("another engagement's secondary", crossPrimary, "")
 
 	intent := doneIntent(t, s, expID, "found")
 	superseded, _, err := s.AddFinding(ctx, tools.FindingInput{
@@ -186,14 +177,14 @@ func TestMergeLeavesPrimaryKeylessDB(t *testing.T) {
 	if _, err := s.ReopenNode(ctx, expID, intent, "web-ui", "redo"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MergeFindings(ctx, superseded, []int64{addAt(t, s, taskID, expID, "fp-s", "/s")}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, superseded, []int64{addAt(t, s, taskID, expID, "fp-s", "/s")}); err != nil {
 		t.Fatal(err)
 	}
 	wantKeyless("superseded primary", superseded, "")
 	addAt(t, s, taskID, expID, "fp-s", "/s")
 
 	own := addAt(t, s, taskID, expID, "", "/own")
-	if _, err := s.MergeFindings(ctx, own, []int64{addAt(t, s, taskID, expID, "fp-o", "/o")}); err != nil {
+	if _, err := s.MergeFindings(ctx, taskID, own, []int64{addAt(t, s, taskID, expID, "fp-o", "/o")}); err != nil {
 		t.Fatal(err)
 	}
 	wantKeyless("primary with its own endpoint", own, "/own")

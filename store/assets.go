@@ -418,7 +418,7 @@ func (s *Store) ListAssets(ctx context.Context, filter tools.AssetFilter) ([]too
 	}
 
 	if filter.ID > 0 {
-		row := s.QueryRowContext(ctx, "SELECT "+assetSelectCols+" FROM assets WHERE id = $1", filter.ID)
+		row := s.QueryRowContext(ctx, "SELECT "+assetSelectCols+" FROM assets WHERE id = $1 AND ($2::bigint <= 0 OR $2::bigint = ANY(task_ids))", filter.ID, filter.TaskID)
 		assets, err := scanAssetRow(row)
 		if err == sql.ErrNoRows {
 			return nil, 0, nil
@@ -436,7 +436,9 @@ func (s *Store) ListAssets(ctx context.Context, filter tools.AssetFilter) ([]too
 			placeholders[i] = fmt.Sprintf("$%d", i+1)
 			args[i] = id
 		}
-		q := "SELECT " + assetSelectCols + " FROM assets WHERE id IN (" + strings.Join(placeholders, ",") + ") ORDER BY id"
+		args = append(args, filter.TaskID)
+		q := "SELECT " + assetSelectCols + " FROM assets WHERE id IN (" + strings.Join(placeholders, ",") + ")" +
+			fmt.Sprintf(" AND ($%[1]d::bigint <= 0 OR $%[1]d::bigint = ANY(task_ids))", len(args)) + " ORDER BY id"
 		rows, err := s.QueryContext(ctx, q, args...)
 		if err != nil {
 			return nil, 0, err

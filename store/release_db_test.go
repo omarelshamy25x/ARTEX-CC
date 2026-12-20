@@ -17,7 +17,7 @@ func TestReleaseIntentHandsBackWithNote(t *testing.T) {
 	ctx := context.Background()
 	taskID, expID := testEngagement(t, s, "release-note")
 	intent := addIntent(t, s, expID, "test the upload form")
-	if _, err := s.ClaimIntent(ctx, intent, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-a", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	change := recordOn(t, s, expID, intent, `C:\upload.conf`)
@@ -66,7 +66,7 @@ func TestReleaseIntentHandsBackWithNote(t *testing.T) {
 		t.Errorf("after release: unowned %q since %v, want intent_open since %v", c.Unowned, c.UnownedSince, releasedAt)
 	}
 	time.Sleep(1500 * time.Millisecond)
-	claim, err := s.ClaimIntent(ctx, intent, "sess-b", time.Hour)
+	claim, err := s.ClaimIntent(ctx, expID, intent, "sess-b", time.Hour)
 	if err != nil || claim.TookOver || claim.PreviousOwner != "" {
 		t.Fatalf("claim after release = %+v, %v", claim, err)
 	}
@@ -83,16 +83,16 @@ func TestReleaseIntentRefusesAllButTheHolder(t *testing.T) {
 	_, expID := testEngagement(t, s, "release-refuse")
 	_, otherExp := testEngagement(t, s, "release-refuse-other")
 	held := addIntent(t, s, expID, "held")
-	if _, err := s.ClaimIntent(ctx, held, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, held, "sess-a", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	lapsed := addIntent(t, s, expID, "lapsed")
-	if _, err := s.ClaimIntent(ctx, lapsed, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, lapsed, "sess-a", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	lapseClaim(t, s, lapsed, time.Minute)
 	sub := addIntent(t, s, expID, "subdivided")
-	if _, err := s.ClaimIntent(ctx, sub, "sess-a/owner:x", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, sub, "sess-a/owner:x", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	open := addIntent(t, s, expID, "open")
@@ -144,7 +144,7 @@ func TestReleaseIntentOfALapsedOwnClaim(t *testing.T) {
 	ctx := context.Background()
 	_, expID := testEngagement(t, s, "release-lapsed")
 	intent := addIntent(t, s, expID, "slow work")
-	if _, err := s.ClaimIntent(ctx, intent, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-a", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	change := recordOn(t, s, expID, intent, `C:\slow.conf`)
@@ -182,7 +182,7 @@ func TestReleaseIntentKeepsAShortHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range maxReleaseHistory + 2 {
-		if _, err := s.ClaimIntent(ctx, intent, "sess-a", time.Hour); err != nil {
+		if _, err := s.ClaimIntent(ctx, expID, intent, "sess-a", time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.ReleaseIntent(ctx, expID, intent, "sess-a", "h-a", fmt.Sprintf("note %d", i)); err != nil {
@@ -217,7 +217,7 @@ func TestMalformedPayloadTimesReadAsMissing(t *testing.T) {
 	ctx := context.Background()
 	_, expID := testEngagement(t, s, "bad-payload-times")
 	intent := addIntent(t, s, expID, "imported")
-	if _, err := s.ClaimIntent(ctx, intent, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-a", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	change := recordOn(t, s, expID, intent, `C:\app.conf`)
@@ -235,7 +235,7 @@ func TestMalformedPayloadTimesReadAsMissing(t *testing.T) {
 	if c.Unowned != "intent_open" || c.UnownedSince == nil || !c.UnownedSince.Equal(c.RecordedAt) {
 		t.Errorf("unowned %q since %v, want intent_open since the change was recorded at %v", c.Unowned, c.UnownedSince, c.RecordedAt)
 	}
-	if _, err := s.ClaimIntent(ctx, intent, "sess-b", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-b", time.Hour); err != nil {
 		t.Fatalf("ClaimIntent: %v", err)
 	}
 }

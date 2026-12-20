@@ -37,7 +37,11 @@ func (m *claimStore) NodeDetail(_ context.Context, id int64) (*tools.Node, error
 	return nil, nil
 }
 
-func (m *claimStore) ClaimIntent(_ context.Context, id int64, owner string, lease time.Duration) (*tools.IntentClaim, error) {
+func (m *claimStore) ExplorationNode(ctx context.Context, _, id int64) (*tools.Node, error) {
+	return m.NodeDetail(ctx, id)
+}
+
+func (m *claimStore) ClaimIntent(_ context.Context, _, id int64, owner string, lease time.Duration) (*tools.IntentClaim, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := m.nodes[id]
@@ -52,7 +56,7 @@ func (m *claimStore) ClaimIntent(_ context.Context, id int64, owner string, leas
 	return &c, nil
 }
 
-func (m *claimStore) UpdateNodeFields(_ context.Context, id int64, state string, _ map[string]any) error {
+func (m *claimStore) UpdateNodeFields(_ context.Context, _, id int64, state string, _ map[string]any) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.nodes[id].State = state

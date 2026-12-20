@@ -75,7 +75,7 @@ func TestTargetChangeOwnership(t *testing.T) {
 	done := addIntent(t, s, expID, "done")
 	open := addIntent(t, s, expID, "never started")
 	for _, id := range []int64{live, lapsed, done} {
-		if _, err := s.ClaimIntent(ctx, id, "sess-a", time.Hour); err != nil {
+		if _, err := s.ClaimIntent(ctx, expID, id, "sess-a", time.Hour); err != nil {
 			t.Fatalf("ClaimIntent: %v", err)
 		}
 	}
@@ -87,7 +87,7 @@ func TestTargetChangeOwnership(t *testing.T) {
 		recordOn(t, s, expID, 0, "e").ID:      "no_intent",
 	}
 	lapseClaim(t, s, lapsed, 5*time.Minute)
-	if err := s.UpdateNodeFields(ctx, done, "done", nil); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, done, "done", nil); err != nil {
 		t.Fatalf("UpdateNodeFields: %v", err)
 	}
 
@@ -113,7 +113,7 @@ func TestTakeoverClosesUnownedWindow(t *testing.T) {
 	ctx := context.Background()
 	_, expID := testEngagement(t, s, "unowned-takeover")
 	intent := addIntent(t, s, expID, "payload")
-	if _, err := s.ClaimIntent(ctx, intent, "sess-dead", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-dead", time.Hour); err != nil {
 		t.Fatalf("ClaimIntent: %v", err)
 	}
 	change := recordOn(t, s, expID, intent, "task.ps1")
@@ -126,7 +126,7 @@ func TestTakeoverClosesUnownedWindow(t *testing.T) {
 		t.Errorf("graph_overview warning = %+v, want change %d", w, change.ID)
 	}
 
-	claim, err := s.ClaimIntent(ctx, intent, "sess-live", time.Hour)
+	claim, err := s.ClaimIntent(ctx, expID, intent, "sess-live", time.Hour)
 	if err != nil {
 		t.Fatalf("takeover: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestTakeoverClosesUnownedWindow(t *testing.T) {
 		t.Errorf("graph_overview still warns after the takeover: %+v, %v", ov.UnownedTargetChanges, err)
 	}
 
-	again, err := s.ClaimIntent(ctx, intent, "sess-live", time.Hour)
+	again, err := s.ClaimIntent(ctx, expID, intent, "sess-live", time.Hour)
 	if err != nil {
 		t.Fatalf("renew: %v", err)
 	}
@@ -162,19 +162,19 @@ func TestRenewAfterLapseRecordsWindow(t *testing.T) {
 	ctx := context.Background()
 	_, expID := testEngagement(t, s, "unowned-renew")
 	intent := addIntent(t, s, expID, "slow shell work")
-	if _, err := s.ClaimIntent(ctx, intent, "sess-a", time.Hour); err != nil {
+	if _, err := s.ClaimIntent(ctx, expID, intent, "sess-a", time.Hour); err != nil {
 		t.Fatalf("ClaimIntent: %v", err)
 	}
 	change := recordOn(t, s, expID, intent, "svc")
 	lapseClaim(t, s, intent, 3*time.Minute)
 
-	if err := s.RenewIntentClaims(ctx, []int64{intent}, "sess-b", time.Hour); err != nil {
+	if err := s.RenewIntentClaims(ctx, expID, []int64{intent}, "sess-b", time.Hour); err != nil {
 		t.Fatalf("RenewIntentClaims: %v", err)
 	}
 	if c := changeByID(t, s, expID, change.ID); c.Unowned != "claim_lapsed" || c.MaxUnownedSeconds != 0 {
 		t.Errorf("another holder's renewal touched the change: %+v", c)
 	}
-	if err := s.RenewIntentClaims(ctx, []int64{intent}, "sess-a", time.Hour); err != nil {
+	if err := s.RenewIntentClaims(ctx, expID, []int64{intent}, "sess-a", time.Hour); err != nil {
 		t.Fatalf("RenewIntentClaims: %v", err)
 	}
 	c := changeByID(t, s, expID, change.ID)
@@ -230,13 +230,13 @@ func TestAdoptTargetChanges(t *testing.T) {
 	other := addIntent(t, s, expID, "busy")
 	closed := addIntent(t, s, expID, "finished")
 	for id, owner := range map[int64]string{mine: "sess-a", other: "sess-b", closed: "sess-c"} {
-		if _, err := s.ClaimIntent(ctx, id, owner, time.Hour); err != nil {
+		if _, err := s.ClaimIntent(ctx, expID, id, owner, time.Hour); err != nil {
 			t.Fatalf("ClaimIntent: %v", err)
 		}
 	}
 	owned := recordOn(t, s, expID, other, "owned")
 	orphan := recordOn(t, s, expID, closed, "orphan")
-	if err := s.UpdateNodeFields(ctx, closed, "done", nil); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, closed, "done", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -283,7 +283,7 @@ func TestAdoptRacesTakeover(t *testing.T) {
 		mine := addIntent(t, s, expID, fmt.Sprintf("cleanup %d", round))
 		source := addIntent(t, s, expID, fmt.Sprintf("source %d", round))
 		for id, owner := range map[int64]string{mine: "sess-a", source: "sess-dead"} {
-			if _, err := s.ClaimIntent(ctx, id, owner, time.Hour); err != nil {
+			if _, err := s.ClaimIntent(ctx, expID, id, owner, time.Hour); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -300,7 +300,7 @@ func TestAdoptRacesTakeover(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			_, claimErr = s.ClaimIntent(ctx, source, "sess-b", time.Hour)
+			_, claimErr = s.ClaimIntent(ctx, expID, source, "sess-b", time.Hour)
 		}()
 		wg.Wait()
 		if adoptErr != nil || claimErr != nil {
@@ -314,12 +314,12 @@ func TestAdoptRacesTakeover(t *testing.T) {
 	}
 }
 
-func insertAsset(t *testing.T, s *Store, column, value string) int64 {
+func insertAsset(t *testing.T, s *Store, column, value string, tasks ...int64) int64 {
 	t.Helper()
 	typ := map[string]string{"domain": "subdomain", "ip": "ip", "url": "endpoint"}[column]
 	var id int64
 	if err := s.QueryRowContext(context.Background(),
-		`INSERT INTO assets (type, `+column+`) VALUES ($1, $2) RETURNING id`, typ, value).Scan(&id); err != nil {
+		`INSERT INTO assets (type, `+column+`, task_ids) VALUES ($1, $2, $3) RETURNING id`, typ, value, tasks).Scan(&id); err != nil {
 		t.Fatalf("insert asset: %v", err)
 	}
 	return id
@@ -335,22 +335,22 @@ func TestRenewIntentClaimsForHost(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)
 	ctx := context.Background()
-	_, expID := testEngagement(t, s, "traffic-renew")
+	taskID, expID := testEngagement(t, s, "traffic-renew")
 	const lease = 30 * time.Minute
 	// Assets are global, so each run uses its own hosts.
 	run := fmt.Sprintf("r%d", time.Now().UnixNano())
 	webHost, sharedHost := "app."+run+".example.test", "shared."+run+".example.test"
 	ipHost := fmt.Sprintf("10.%d.%d.%d", time.Now().UnixNano()%250, time.Now().UnixNano()/7%250, time.Now().UnixNano()/13%250)
-	web := insertAsset(t, s, "url", "https://user@"+strings.ToUpper(webHost)+":8443/login")
-	shared := insertAsset(t, s, "domain", sharedHost)
-	ip := insertAsset(t, s, "ip", ipHost)
+	web := insertAsset(t, s, "url", "https://user@"+strings.ToUpper(webHost)+":8443/login", taskID)
+	shared := insertAsset(t, s, "domain", sharedHost, taskID)
+	ip := insertAsset(t, s, "ip", ipHost, taskID)
 
 	solo := addIntent(t, s, expID, "web app", web)
 	viaIP := addIntent(t, s, expID, "by ip", ip)
 	first := addIntent(t, s, expID, "shared a", shared)
 	second := addIntent(t, s, expID, "shared b", shared)
 	for id, owner := range map[int64]string{solo: "sess-a", viaIP: "sess-a", first: "sess-a", second: "sess-b"} {
-		if _, err := s.ClaimIntent(ctx, id, owner, lease); err != nil {
+		if _, err := s.ClaimIntent(ctx, expID, id, owner, lease); err != nil {
 			t.Fatalf("ClaimIntent: %v", err)
 		}
 	}
@@ -416,17 +416,17 @@ func TestRenewIntentClaimsForHostTagged(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)
 	ctx := context.Background()
-	_, expID := testEngagement(t, s, "traffic-renew-tagged")
+	taskID, expID := testEngagement(t, s, "traffic-renew-tagged")
 	const lease = 30 * time.Minute
 	run := time.Now().UnixNano()
 	host := fmt.Sprintf("shared.t%d.example.test", run)
 	holder := fmt.Sprintf("id:chat/t%d", run)
-	asset := insertAsset(t, s, "domain", host)
+	asset := insertAsset(t, s, "domain", host, taskID)
 	mine := addIntent(t, s, expID, "mine", asset)
 	sub := addIntent(t, s, expID, "mine, subagent", asset)
 	theirs := addIntent(t, s, expID, "theirs", asset)
 	for id, owner := range map[int64]string{mine: holder, sub: holder + "/owner:x", theirs: holder + "0"} {
-		if _, err := s.ClaimIntent(ctx, id, owner, lease); err != nil {
+		if _, err := s.ClaimIntent(ctx, expID, id, owner, lease); err != nil {
 			t.Fatalf("ClaimIntent: %v", err)
 		}
 		lapseClaim(t, s, id, -5*time.Minute)
@@ -460,7 +460,7 @@ func TestReleaseHolderClaims(t *testing.T) {
 	b := addIntent(t, s, expID, "b")
 	c := addIntent(t, s, expID, "c")
 	for id, owner := range map[int64]string{a: "id:chat/1", b: "id:chat/1/owner:x", c: "id:chat/10"} {
-		if _, err := s.ClaimIntent(ctx, id, owner, time.Hour); err != nil {
+		if _, err := s.ClaimIntent(ctx, expID, id, owner, time.Hour); err != nil {
 			t.Fatalf("ClaimIntent: %v", err)
 		}
 	}
@@ -476,7 +476,7 @@ func TestReleaseHolderClaims(t *testing.T) {
 	if time.Until(claimUntil(t, s, c)) < 50*time.Minute {
 		t.Error("another identity's claim was released")
 	}
-	claim, err := s.ClaimIntent(ctx, a, "id:chat/2", time.Hour)
+	claim, err := s.ClaimIntent(ctx, expID, a, "id:chat/2", time.Hour)
 	if err != nil || !claim.TookOver {
 		t.Errorf("released intent not taken over at once: %+v, %v", claim, err)
 	}
@@ -486,22 +486,25 @@ func TestIntentLeases(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)
 	ctx := context.Background()
-	_, expID := testEngagement(t, s, "intent-leases")
-	_, otherExp := testEngagement(t, s, "intent-leases-other")
+	taskID, expID := testEngagement(t, s, "intent-leases")
+	otherTask, otherExp := testEngagement(t, s, "intent-leases-other")
 	run := fmt.Sprintf("r%d", time.Now().UnixNano())
 	host := "lease." + run + ".example.test"
-	web := insertAsset(t, s, "url", "https://"+strings.ToUpper(host)+"/admin")
-	elsewhere := insertAsset(t, s, "domain", "elsewhere."+run+".example.test")
+	web := insertAsset(t, s, "url", "https://"+strings.ToUpper(host)+"/admin", taskID, otherTask)
+	elsewhere := insertAsset(t, s, "domain", "elsewhere."+run+".example.test", taskID)
 
 	live := addIntent(t, s, expID, "live on host", web)
 	lapsed := addIntent(t, s, expID, "lapsed on host", web)
 	open := addIntent(t, s, expID, "open on host", web)
 	away := addIntent(t, s, expID, "running elsewhere", elsewhere)
 	foreign := addIntent(t, s, otherExp, "other engagement", web)
-	for _, id := range []int64{live, lapsed, away, foreign} {
-		if _, err := s.ClaimIntent(ctx, id, "sess-a", 30*time.Minute); err != nil {
+	for _, id := range []int64{live, lapsed, away} {
+		if _, err := s.ClaimIntent(ctx, expID, id, "sess-a", 30*time.Minute); err != nil {
 			t.Fatalf("ClaimIntent: %v", err)
 		}
+	}
+	if _, err := s.ClaimIntent(ctx, otherExp, foreign, "sess-a", 30*time.Minute); err != nil {
+		t.Fatalf("ClaimIntent: %v", err)
 	}
 	lapseClaim(t, s, lapsed, time.Minute)
 

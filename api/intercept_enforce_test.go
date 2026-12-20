@@ -238,6 +238,9 @@ func TestRunnerHookCommandKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(h.r.dataDir, chatWorkspacesDir, conv.ID), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	call := func(tool, input string) hookDecision {
 		body := `{"conversation":"` + conv.ID + `","tool_name":"` + tool + `","tool_input":` + input + `}`
 		req := httptest.NewRequest(http.MethodPost, "/runner/pretooluse", strings.NewReader(body))

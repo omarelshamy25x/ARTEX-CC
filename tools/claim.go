@@ -323,7 +323,7 @@ func (r *HostClaimRenewer) Touch(host, identity string) {
 // claim. The holder is resolved from owner as start_intent resolves it, so
 // only the holder's own calls renew, and a failed renewal never fails the
 // write.
-func renewHeldIntents(ctx context.Context, store Store, owner string, intentIDs []int64) {
+func renewHeldIntents(ctx context.Context, store Store, explorationID int64, owner string, intentIDs []int64) {
 	var ids []int64
 	for _, id := range intentIDs {
 		if id > 0 {
@@ -337,7 +337,7 @@ func renewHeldIntents(ctx context.Context, store Store, owner string, intentIDs 
 	if err != nil {
 		return
 	}
-	if err := store.RenewIntentClaims(ctx, ids, holder, IntentLease); err != nil {
+	if err := store.RenewIntentClaims(ctx, explorationID, ids, holder, IntentLease); err != nil {
 		slog.Warn("renew intent claims", "intents", ids, "err", err)
 	}
 }

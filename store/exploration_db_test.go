@@ -68,6 +68,9 @@ func TestAddNode_WithAnchors(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT a\.id FROM assets a JOIN tasks t`).
+		WithArgs([]int64{100, 200}, int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(100)).AddRow(int64(200)))
 	mock.ExpectQuery(`INSERT INTO exploration_nodes`).
 		WithArgs(int64(1), "fact", `{"text":"found"}`, 3, "confirmed", "worker").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(20)))
@@ -131,11 +134,11 @@ func TestUpdateNodeFields_StateOnly(t *testing.T) {
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
 
-	mock.ExpectExec(`UPDATE exploration_nodes SET state = \$1, owner = NULL, claim_expires_at = NULL WHERE id = \$2`).
-		WithArgs("running", int64(7)).
+	mock.ExpectExec(`UPDATE exploration_nodes SET state = \$1, owner = NULL, claim_expires_at = NULL WHERE id = \$2 AND exploration_id = \$3`).
+		WithArgs("running", int64(7), int64(3)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := s.UpdateNodeFields(ctx, 7, "running", nil)
+	err := s.UpdateNodeFields(ctx, 3, 7, "running", nil)
 	if err != nil {
 		t.Fatalf("UpdateNodeFields state-only: %v", err)
 	}
@@ -150,10 +153,10 @@ func TestUpdateNodeFields_PayloadOnly(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectExec(`UPDATE exploration_nodes SET payload = payload`).
-		WithArgs(`{"key":"val"}`, int64(7)).
+		WithArgs(`{"key":"val"}`, int64(7), int64(3)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := s.UpdateNodeFields(ctx, 7, "", map[string]any{"key": "val"})
+	err := s.UpdateNodeFields(ctx, 3, 7, "", map[string]any{"key": "val"})
 	if err != nil {
 		t.Fatalf("UpdateNodeFields payload-only: %v", err)
 	}
@@ -167,11 +170,11 @@ func TestUpdateNodeFields_Both(t *testing.T) {
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
 
-	mock.ExpectExec(`UPDATE exploration_nodes SET state = \$1, owner = NULL, claim_expires_at = NULL, payload = payload \|\| \$2::jsonb WHERE id = \$3`).
-		WithArgs("done", `{"result":"ok"}`, int64(7)).
+	mock.ExpectExec(`UPDATE exploration_nodes SET state = \$1, owner = NULL, claim_expires_at = NULL, payload = payload \|\| \$2::jsonb WHERE id = \$3 AND exploration_id = \$4`).
+		WithArgs("done", `{"result":"ok"}`, int64(7), int64(3)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := s.UpdateNodeFields(ctx, 7, "done", map[string]any{"result": "ok"})
+	err := s.UpdateNodeFields(ctx, 3, 7, "done", map[string]any{"result": "ok"})
 	if err != nil {
 		t.Fatalf("UpdateNodeFields both: %v", err)
 	}
@@ -185,7 +188,7 @@ func TestUpdateNodeFields_NeitherStateNorPayload(t *testing.T) {
 	s, _ := newRegexpMockStore(t)
 	ctx := context.Background()
 
-	err := s.UpdateNodeFields(ctx, 7, "", nil)
+	err := s.UpdateNodeFields(ctx, 3, 7, "", nil)
 	if err != nil {
 		t.Fatalf("UpdateNodeFields no-op: %v", err)
 	}

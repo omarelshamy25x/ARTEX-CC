@@ -23,7 +23,7 @@ func TestCheckScopeInScope(t *testing.T) {
 	t.Parallel()
 	ms := &scopeMockStore{inScope: true, reason: "domain matches scope rule"}
 	reg := NewRegistry()
-	RegisterScopeTools(reg, ms, 1)
+	RegisterScopeTools(reg, ms, 1, 1)
 
 	tool, ok := reg.Lookup("check_scope")
 	if !ok {
@@ -46,7 +46,7 @@ func TestCheckScopeOutOfScope(t *testing.T) {
 	t.Parallel()
 	ms := &scopeMockStore{inScope: false, reason: "target does not match any scope rule"}
 	reg := NewRegistry()
-	RegisterScopeTools(reg, ms, 1)
+	RegisterScopeTools(reg, ms, 1, 1)
 
 	tool, _ := reg.Lookup("check_scope")
 	r, err := tool.Run(context.Background(), json.RawMessage(`{"target": "evil.com"}`))
@@ -65,7 +65,7 @@ func TestCheckScopeEmptyTarget(t *testing.T) {
 	t.Parallel()
 	ms := &scopeMockStore{}
 	reg := NewRegistry()
-	RegisterScopeTools(reg, ms, 1)
+	RegisterScopeTools(reg, ms, 1, 1)
 
 	tool, _ := reg.Lookup("check_scope")
 	r, err := tool.Run(context.Background(), json.RawMessage(`{"target": ""}`))
@@ -84,7 +84,7 @@ func TestCheckScopeInvalidJSON(t *testing.T) {
 	t.Parallel()
 	ms := &scopeMockStore{}
 	reg := NewRegistry()
-	RegisterScopeTools(reg, ms, 1)
+	RegisterScopeTools(reg, ms, 1, 1)
 
 	tool, _ := reg.Lookup("check_scope")
 	r, err := tool.Run(context.Background(), json.RawMessage(`not json`))
@@ -103,7 +103,7 @@ func TestRecordCoverageNoTask(t *testing.T) {
 	t.Parallel()
 	ms := &scopeMockStore{}
 	reg := NewRegistry()
-	RegisterScopeTools(reg, ms, 0)
+	RegisterScopeTools(reg, ms, 0, 1)
 
 	tool, ok := reg.Lookup("record_coverage")
 	if !ok {
@@ -125,7 +125,7 @@ func TestRecordCoverageHappyPath(t *testing.T) {
 	t.Parallel()
 	ms := &scopeMockStore{}
 	reg := NewRegistry()
-	RegisterScopeTools(reg, ms, 1)
+	RegisterScopeTools(reg, ms, 1, 1)
 
 	tool, _ := reg.Lookup("record_coverage")
 	r, err := tool.Run(context.Background(), json.RawMessage(`{"surface":"login form","risk_area":"sqli","outcome":"no_issue_found","evidence":"fact-42"}`))
@@ -243,7 +243,7 @@ func TestRecordCoverageDiscoveryChecklist(t *testing.T) {
 			t.Parallel()
 			ms := &coverageMockStore{}
 			reg := NewRegistry()
-			RegisterScopeTools(reg, ms, 1)
+			RegisterScopeTools(reg, ms, 1, 1)
 			tool, _ := reg.Lookup("record_coverage")
 			r, err := tool.Run(context.Background(), json.RawMessage(tc.in))
 			if err != nil {
@@ -273,7 +273,7 @@ func TestRecordCoverageDiscoveryChecklist(t *testing.T) {
 func TestRecordCoverageDescriptionNamesShippedWordlists(t *testing.T) {
 	t.Parallel()
 	reg := NewRegistry()
-	RegisterScopeTools(reg, &mockStore{}, 1)
+	RegisterScopeTools(reg, &mockStore{}, 1, 1)
 	tool, _ := reg.Lookup("record_coverage")
 	for _, w := range []string{"/opt/wordlists", "/usr/share/artex-cc/wordlists", "not_applicable with a reason"} {
 		if !strings.Contains(tool.Description, w) {

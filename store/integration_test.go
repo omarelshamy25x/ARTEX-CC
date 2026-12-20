@@ -240,7 +240,7 @@ func TestNodeLifecycle(t *testing.T) {
 		t.Fatalf("UpdateNodeState: %v", err)
 	}
 
-	if err := s.UpdateNodeFields(ctx, nodeID, "done", map[string]any{"result": "success"}); err != nil {
+	if err := s.UpdateNodeFields(ctx, expID, nodeID, "done", map[string]any{"result": "success"}); err != nil {
 		t.Fatalf("UpdateNodeFields: %v", err)
 	}
 
@@ -463,7 +463,7 @@ func TestFindingDismiss(t *testing.T) {
 		t.Fatalf("AddFinding: %v", err)
 	}
 
-	if err := s.DismissFinding(ctx, findingID, "not exploitable"); err != nil {
+	if err := s.DismissFinding(ctx, taskID, findingID, "not exploitable"); err != nil {
 		t.Fatalf("DismissFinding: %v", err)
 	}
 
@@ -494,7 +494,8 @@ func TestFindingDismissNotFound(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)
 	ctx := context.Background()
-	err := s.DismissFinding(ctx, 999999, "reason")
+	taskID, _ := testEngagement(t, s, "dismiss-missing")
+	err := s.DismissFinding(ctx, taskID, 999999, "reason")
 	if err == nil {
 		t.Error("expected error for non-existent finding")
 	}
@@ -515,7 +516,7 @@ func TestFindingExists(t *testing.T) {
 		Summary:       "test",
 	})
 
-	exists, err := s.FindingExists(ctx, findingID)
+	exists, err := s.FindingExists(ctx, taskID, findingID)
 	if err != nil {
 		t.Fatalf("FindingExists: %v", err)
 	}
@@ -523,7 +524,7 @@ func TestFindingExists(t *testing.T) {
 		t.Error("finding should exist")
 	}
 
-	exists, err = s.FindingExists(ctx, 999999)
+	exists, err = s.FindingExists(ctx, taskID, 999999)
 	if err != nil {
 		t.Fatalf("FindingExists(999999): %v", err)
 	}
@@ -1036,7 +1037,7 @@ func TestMergeFindings(t *testing.T) {
 		Summary: "second xss", Evidence: "evidence 2",
 	})
 
-	merged, err := s.MergeFindings(ctx, id1, []int64{id2})
+	merged, err := s.MergeFindings(ctx, taskID, id1, []int64{id2})
 	if err != nil {
 		t.Fatalf("MergeFindings: %v", err)
 	}
@@ -1072,7 +1073,7 @@ func TestFindingTrafficBindings(t *testing.T) {
 		VulnClass: "xss", Name: "Traffic XSS", Severity: SeverityHigh, Summary: "test",
 	})
 
-	if err := s.BindFindingTraffic(ctx, findingID, "snap-123", "request", "initial req", 0); err != nil {
+	if err := s.BindFindingTraffic(ctx, taskID, findingID, "snap-123", "request", "initial req", 0); err != nil {
 		t.Fatalf("BindFindingTraffic: %v", err)
 	}
 

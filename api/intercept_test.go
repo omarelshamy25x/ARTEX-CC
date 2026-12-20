@@ -1422,7 +1422,7 @@ func TestSignalRulesSeeWorkspaceScripts(t *testing.T) {
 	rules := []InterceptRule{untrustedCodeSeed}
 	rules[0].Enabled = true
 	for _, cmd := range []string{"python3 x.py", "python3 x.py; python3 x.py", "python3 -c 'import pickle; pickle.loads(b)'; python3 x.py"} {
-		r := newShellCommand(cmd, Workspace{Root: root, Cwd: root}).risk()
+		r := newShellCommand(t.Context(), cmd, Workspace{Root: root, Cwd: root}).risk()
 		in, _ := json.Marshal(map[string]string{"command": cmd})
 		if got, _ := evaluateRules(rules, toolCall{ToolName: "Bash", ToolInput: in}, &r); got != "ask" {
 			t.Errorf("%s: %s, want ask (signals %v)", cmd, got, r.Signals)

@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 	"sync"
@@ -74,7 +75,8 @@ func inWords(f func([]string) bool, tool func([]string) int, mentioned func(stri
 		if hereDoc.MatchString(cmd) && mentioned(cmd) {
 			return true
 		}
-		return slices.ContainsFunc(shellPipeline(cmd), func(seg segment) bool {
+		segs, _ := shellPipeline(cmd)
+		return slices.ContainsFunc(segs, func(seg segment) bool {
 			words := dropRedirects(seg.words)
 			for range maxEnvSplits + 1 {
 				if f(words) {
@@ -302,15 +304,29 @@ func isRiskSignal(name string) bool {
 // command is matched as written and with its words unquoted, so a quoted
 // word such as $'rm' or "sudo" scores as rm or sudo.
 func ShellRisk(cmds ...string) RiskReport {
+	return shellRisk(nil, cmds...)
+}
+
+// shellRisk is ShellRisk, parsing cmds through gc.
+func shellRisk(gc *gateCache, cmds ...string) RiskReport {
 	r := RiskReport{Score: shellRiskBase}
 	cmds = slices.Clone(cmds)
 	for _, cmd := range cmds {
-		if d := unquotedCommand(cmd); d != cmd {
+		if d := unquotedCommand(gc, cmd); d != cmd {
 			cmds = append(cmds, d)
 		}
 	}
-	for _, s := range shellRiskSignals {
-		if slices.ContainsFunc(cmds, s.hits) {
+	lower := make([]string, len(cmds))
+	for i, cmd := range cmds {
+		lower[i] = strings.ToLower(cmd)
+	}
+	for k, s := range shellRiskSignals {
+		if gc != nil && gc.ctx.Err() != nil {
+			break
+		}
+		if slices.ContainsFunc(lower, func(l string) bool {
+			return riskHints[k] == nil || slices.ContainsFunc(riskHints[k], func(h string) bool { return strings.Contains(l, h) })
+		}) && slices.ContainsFunc(cmds, s.hits) {
 			r.Score += s.points
 			r.Reasons = append(r.Reasons, s.reason)
 			r.Signals = append(r.Signals, s.name)
@@ -326,6 +342,59 @@ func ShellRisk(cmds ...string) RiskReport {
 		r.Level = riskLow
 	}
 	return r
+}
+
+// riskHints lists, for each of shellRiskSignals, lowercase strings one of
+// which a command must hold for the signal to match, or nil when there are
+// none. Checking them first spares running every signal's expression over
+// long commands, which Go's regexp does slowly when no literal prefix
+// leads. A signal with its own match function has none.
+var riskHints = func() [][]string {
+	hints := make([][]string, len(shellRiskSignals))
+	for i, s := range shellRiskSignals {
+		if s.match != nil || s.re == nil {
+			continue
+		}
+		if re, err := syntax.Parse(s.re.String(), syntax.Perl); err == nil {
+			hints[i] = requiredLiterals(re.Simplify())
+		}
+	}
+	return hints
+}()
+
+// requiredLiterals is a list of lowercase strings one of which every match
+// of re holds, or nil when it finds none.
+func requiredLiterals(re *syntax.Regexp) []string {
+	switch re.Op {
+	case syntax.OpLiteral:
+		return []string{strings.ToLower(string(re.Rune))}
+	case syntax.OpCapture, syntax.OpPlus:
+		return requiredLiterals(re.Sub[0])
+	case syntax.OpRepeat:
+		if re.Min > 0 {
+			return requiredLiterals(re.Sub[0])
+		}
+	case syntax.OpConcat:
+		var best []string
+		shortest := func(l []string) int { return len(slices.MinFunc(l, func(a, b string) int { return len(a) - len(b) })) }
+		for _, sub := range re.Sub {
+			if l := requiredLiterals(sub); l != nil && (best == nil || shortest(l) > shortest(best)) {
+				best = l
+			}
+		}
+		return best
+	case syntax.OpAlternate:
+		var all []string
+		for _, sub := range re.Sub {
+			l := requiredLiterals(sub)
+			if l == nil {
+				return nil
+			}
+			all = append(all, l...)
+		}
+		return all
+	}
+	return nil
 }
 
 // PyYAML's safe loaders are SafeLoader, BaseLoader and their C forms. A
@@ -956,9 +1025,10 @@ func untrustedRepos(sub string, args []string) (untrusted, read bool) {
 // unquotedCommand is cmd as its words read once the shell removes quotes
 // and expands braces, its commands joined with | where a pipe feeds one and
 // with ; elsewhere.
-func unquotedCommand(cmd string) string {
+func unquotedCommand(gc *gateCache, cmd string) string {
 	var b strings.Builder
-	for i, seg := range shellPipeline(cmd) {
+	segs, _ := gc.parse(cmd, false)
+	for i, seg := range segs {
 		switch {
 		case i == 0:
 		case seg.feed == i-1:
@@ -1006,10 +1076,10 @@ func (c toolCall) inputStrings() []string {
 
 func (c toolCall) unquotedCommand(cmd string) string {
 	if c.decoded == nil {
-		return unquotedCommand(cmd)
+		return unquotedCommand(nil, cmd)
 	}
 	if !c.decoded.unquoteDone {
-		c.decoded.unquoted, c.decoded.unquoteDone = unquotedCommand(cmd), true
+		c.decoded.unquoted, c.decoded.unquoteDone = unquotedCommand(nil, cmd), true
 	}
 	return c.decoded.unquoted
 }
@@ -1227,7 +1297,14 @@ func (a *API) decideToolCall(ctx context.Context, runner *Runner, call toolCall)
 	if call.ambiguousCommand() {
 		return deny("Blocked: this call's input has more than one key that reads as command, differing only in case. Send the command once, as command."), nil
 	}
-	if ws, ok := a.shellWorkspace(runner, call); ok {
+	if call.ToolName == "Monitor" {
+		return deny("Blocked: chat conversations run shell commands only through Bash, where the ARTEX scope gate checks them. Use Bash, with run_in_background for a long-running command."), nil
+	}
+	if ws, ok, err := a.shellWorkspace(runner, call); ok {
+		if err != nil {
+			slog.Warn("runner hook: conversation workspace", "conversation", call.Conversation, "err", err)
+			return deny("Blocked by the ARTEX scope gate: it could not set up the checks for this conversation's workspace, so it runs no shell command for it. Ask the operator to check the server log."), nil
+		}
 		msg, rr, err := checkCommand(ctx, a.store, a.taskID, call.command(), ws)
 		if err != nil {
 			return hookDecision{}, err
@@ -1254,44 +1331,45 @@ func (a *API) decideToolCall(ctx context.Context, runner *Runner, call toolCall)
 	return hookDecision{Decision: "allow"}, nil
 }
 
-// shellWorkspace is where call runs a shell command, when it runs one.
-func (a *API) shellWorkspace(runner *Runner, call toolCall) (Workspace, bool) {
+// shellWorkspace is where call runs a shell command, when it runs one, or
+// why the gate cannot tell.
+func (a *API) shellWorkspace(runner *Runner, call toolCall) (Workspace, bool, error) {
 	switch call.ToolName {
 	case "Bash":
-		return runner.commandWorkspace(call.Conversation, call.Cwd), true
+		ws, err := runner.commandWorkspace(call.Conversation, call.Cwd)
+		return ws, true, err
 	case captureTool:
-		return captureWorkspace(a.captureExec), true
+		return captureWorkspace(a.captureExec), true, nil
 	}
-	return Workspace{}, false
+	return Workspace{}, false, nil
 }
 
 // checkCommand runs the chat shell's scope gate on cmd, a shell command run
 // in ws: it returns why the command may not run, empty when it may, and the
 // command's risk.
 func checkCommand(ctx context.Context, store tools.Store, taskID int64, cmd string, ws Workspace) (string, RiskReport, error) {
-	sc := newShellCommand(cmd, ws)
-	if sc.tooManyReads {
-		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command runs or names more than %d scripts and config files, the most it reads for one command. Split the work into smaller commands.", maxGateReads), RiskReport{}, nil
+	gctx, cancel := context.WithTimeout(ctx, gateTimeout)
+	defer cancel()
+	failed := func(err error) (string, RiskReport, error) {
+		if ctx.Err() == nil && gctx.Err() != nil {
+			return fmt.Sprintf("Blocked by the ARTEX scope gate: checking this command took longer than %v, the most the gate spends on one command. Split it into smaller commands, with smaller scripts.", gateTimeout), RiskReport{}, nil
+		}
+		return "", RiskReport{}, err
 	}
-	if sc.tooManyConfigCommands {
-		return fmt.Sprintf("Blocked by the ARTEX scope gate: the config files this command uses have their tools run more than %d command lines, the most the gate checks for one command. Use config files with fewer exec plugins, cmd-path auth providers, credential_process values or aliases.", maxConfigCommands), RiskReport{}, nil
+	sc := newShellCommand(gctx, cmd, ws)
+	if sc.err != nil {
+		return failed(sc.err)
 	}
-	if sc.cfgUnreadable != "" {
-		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command uses the config file %s, which the gate could not read to check the hosts in it (larger than 1 MiB, not a regular file, not readable, a kubeconfig or helm repository config that is not YAML, a kubeconfig that names a server with no host, a path built with a shell expansion the gate does not resolve, or a file this command writes before the tool reads it). Use a readable config file of at most 1 MiB that already exists, named by a plain path, or none.", sc.cfgUnreadable), RiskReport{}, nil
-	}
-	if sc.hostsLimited {
-		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command goes past what the gate reads for one command: it nests command lines more than %d deep (shells, wrappers or socat EXEC and SYSTEM addresses), loads more ssh config than the gate follows (%d config files or Include patterns, %d levels of Include, a wildcard only in the last path element of a pattern or script path), expands braces into more than %d words or around a quoted brace or comma, or gives curl a URL whose {} sets make more than %d URLs or whose host holds a [] range. Split or simplify the command, and write curl URLs out plainly.", maxHostScanNesting, maxSSHConfigFiles, maxSSHIncludeDepth, maxBraceWords, maxCurlURLs), RiskReport{}, nil
-	}
-	if sc.stdinUnread {
-		return "Blocked by the ARTEX scope gate: this command feeds a shell a script on standard input that the gate cannot read, from a program's output, a group, a substitution or a variable rather than from echo, printf, a here-string or a file. Write the script to a file in the workspace and run it with bash <file>, so the gate can check it.", RiskReport{}, nil
+	if msg := sc.denial(); msg != "" {
+		return msg, RiskReport{}, nil
 	}
 	targets := sc.targets()
 	if len(targets) > maxScopeTargets {
 		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command and the scripts it runs name more than %d distinct targets, the most it checks for one command. Split the work into smaller commands.", maxScopeTargets), RiskReport{}, nil
 	}
-	checks, err := store.CheckScope(ctx, taskID, targets)
+	checks, err := store.CheckScope(gctx, taskID, targets)
 	if err != nil {
-		return "", RiskReport{}, err
+		return failed(err)
 	}
 	var denied []string
 	for i, c := range checks {
@@ -1303,7 +1381,47 @@ func checkCommand(ctx context.Context, store tools.Store, taskID int64, cmd stri
 		return "Blocked by the ARTEX scope gate: " + strings.Join(denied, "; ") +
 			". Only targets in the approved engagement scope may be named; ask the operator to approve them on the Scope tab, or add them with add_task_scope and wait for approval.", RiskReport{}, nil
 	}
-	return "", sc.risk(), nil
+	if err := gctx.Err(); err != nil {
+		return failed(err)
+	}
+	r := sc.risk()
+	if err := gctx.Err(); err != nil {
+		return failed(err)
+	}
+	return "", r, nil
+}
+
+// gateTimeout bounds one command's check, which otherwise runs as long as
+// the hook request does; a check past it blocks the command.
+var gateTimeout = 15 * time.Second
+
+// denial is why the gate cannot check sc, or empty.
+func (sc shellCommand) denial() string {
+	switch {
+	case sc.tooManyReads:
+		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command runs or names more than %d scripts, script directories and config files, or more than %d MiB of them, the most it reads for one command. Split the work into smaller commands.", maxGateReads, maxGateBytes>>20)
+	case sc.tooManyConfigCommands:
+		return fmt.Sprintf("Blocked by the ARTEX scope gate: the config files this command uses have their tools run more than %d command lines, the most the gate checks for one command. Use config files with fewer exec plugins, cmd-path auth providers, credential_process values or aliases.", maxConfigCommands)
+	case sc.cfgUnreadable != "":
+		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command uses the config file %s, which the gate could not read to check the hosts in it (larger than 1 MiB, not a regular file, not readable, a kubeconfig or helm repository config that is not YAML, a kubeconfig that names a server with no host, a path built with a shell expansion the gate does not resolve, or a file this command writes before the tool reads it). Use a readable config file of at most 1 MiB that already exists, named by a plain path, or none.", sc.cfgUnreadable)
+	case sc.unbalanced:
+		return "Blocked by the ARTEX scope gate: this command leaves a quote, a substitution, an expansion or a heredoc open, so the gate cannot tell where its commands start and end. Close it and run the command again."
+	case sc.manySegments:
+		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command, or a command line or script in it, runs more than %d commands. Split the work into smaller commands.", maxSegments)
+	case sc.hostsLimited:
+		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command goes past what the gate reads for one command: it nests command lines more than %d deep (shells, wrappers or socat EXEC and SYSTEM addresses), wraps a command in more than %d wrappers, loads more ssh config than the gate follows (%d config files or Include patterns, %d levels of Include, a wildcard only in the last path element of a pattern or script path), expands braces into more than %d words or around a quoted brace or comma, or gives curl a URL whose {} sets make more than %d URLs or whose host holds a [] range. Split or simplify the command, and write curl URLs out plainly.", maxHostScanNesting, maxWrapped, maxSSHConfigFiles, maxSSHIncludeDepth, maxBraceWords, maxCurlURLs)
+	case sc.unreadScript != "":
+		return fmt.Sprintf("Blocked by the ARTEX scope gate: this command runs %s, which the gate cannot check: it does not exist yet, cannot be read, is not a text file or is larger than 1 MiB. Create a script in one command and run it in a later one, and keep it a text file of at most 1 MiB.", sc.unreadScript)
+	case sc.substUnread:
+		return "Blocked by the ARTEX scope gate: this command runs a command line built from a command substitution or a variable it cannot resolve, as in eval \"$(...)\", bash -c \"$U\", GIT_SSH_COMMAND=\"$U\" or ssh -o ProxyCommand=$U, or runs a program named through a variable that may split into several words or that is a shell, an interpreter, source, xargs, parallel, a wrapper or a path, which the gate cannot read. Write the commands to a file in the workspace and run it with bash <file>, so the gate can check it."
+	case sc.stdinUnread:
+		return "Blocked by the ARTEX scope gate: this command feeds a shell or an interpreter a script on standard input, or a network tool a list of hosts through xargs, parallel or an option such as nmap -iL, that the gate cannot read: from a program's output, a group, a substitution or a variable rather than from echo, printf, a here-string, a heredoc or a readable file. Write the script or the list of hosts to a file in the workspace and use the file, so the gate can check it."
+	case sc.unreadConfig:
+		return "Blocked by the ARTEX scope gate: this command makes a program run commands or read options from a source the gate does not check: curl -K or an --expand-* option, wget --config, nmap -iR or --iR, BASH_ENV, ENV, PROMPT_COMMAND, CURL_HOME, WGETRC, GIT_ALLOW_PROTOCOL or GIT_CONFIG_* variables, a git setting such as protocol.*.allow, core.hooksPath or init.templateDir, git --template, a core.gitProxy program not given by path, bash --rcfile or --init-file, nmap --resume, an expect -c script that uses eval, uplevel, interp, source, socket, open | or package require, a tmux load-buffer, source-file, command-prompt, send-keys -H or default-command, a screen eval, readbuf, source or exec, or a script given as ProxyCommand or GIT_SSH that cannot be read. Write the commands, options and hosts in the command itself."
+	case sc.unknownHost:
+		return "Blocked by the ARTEX scope gate: this command gives a network tool a host the gate cannot know before it runs: a substitution other than $(cat file), a glob, a variable with no literal host value assigned earlier in the same command (from read, the environment or an earlier command), a ${...} operation, an option value whose expansion may split into more words (quote it, as in -o \"$OUT\"), random targets, or options read from a file. Write the host itself, or assign it literally earlier in the same command (T=box.htb; curl http://$T/)."
+	}
+	return ""
 }
 
 // captureWorkspace is where a capture_command_output command runs per ec:

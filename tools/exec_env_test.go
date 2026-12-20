@@ -365,7 +365,7 @@ func TestCaptureCommandOutputEnv(t *testing.T) {
 	ms := &evidenceMockStore{findingExists: true, inScope: true}
 	reg := NewRegistry()
 	proxy := []string{"HTTPS_PROXY=http://127.0.0.1:8788", "CURL_CA_BUNDLE=/data/runner-proxy-ca-bundle.pem"}
-	RegisterEvidenceTools(reg, es, ms, 1, ExecConfig{Env: proxy}, nil)
+	RegisterEvidenceTools(reg, es, ms, 1, 1, ExecConfig{Env: proxy}, nil)
 
 	tool, _ := reg.Lookup("capture_command_output")
 	r, err := tool.Run(context.Background(), json.RawMessage(`{"finding_id": 1, "command": "env"}`))

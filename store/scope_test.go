@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMatchesDomain(t *testing.T) {
@@ -582,7 +584,7 @@ func TestScopeCheckIDN(t *testing.T) {
 
 func matchScopeHost(t *testing.T, rule, target string) bool {
 	t.Helper()
-	_, ok := matchScopeRules(extractScopeTarget("https://"+target+"/"), []scopeCheckRule{*parseScopeCheckRule("subdomain", rule, "")})
+	_, ok := matchScopeRules(extractScopeTarget("https://"+target+"/"), []scopeCheckRule{*parseScopeCheckRule("subdomain", rule, "")}, nil)
 	return ok
 }
 
@@ -600,5 +602,68 @@ func TestScopeOpen(t *testing.T) {
 		if got := tc.sc.Open(); got != tc.want {
 			t.Errorf("%s: Open() = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestScopeAddressBlocksMustBeCovered(t *testing.T) {
+	t.Parallel()
+	rules := func(nets ...string) []scopeCheckRule {
+		var out []scopeCheckRule
+		for _, n := range nets {
+			out = append(out, *parseScopeCheckRule("cidr", "", n))
+		}
+		return out
+	}
+	for _, c := range []struct {
+		target string
+		rules  []scopeCheckRule
+		in     bool
+	}{
+		{"10.0.0.1-10.0.0.254", rules("10.0.0.1/32", "10.0.0.254/32"), false},
+		{"10.0.0.1-10.0.0.254", rules("10.0.0.0/24"), true},
+		{"10.0.0.0/16", rules("10.0.0.0/24", "10.0.255.0/24"), false},
+		{"10.0.0.0/23", rules("10.0.0.0/24", "10.0.1.0/24"), true},
+		{"10.0.0.0/24", rules("10.0.0.0/25", "10.0.0.128/26", "10.0.0.192/26"), true},
+		{"10.0.0.0/24", rules("10.0.0.0/25", "10.0.0.128/26", "10.0.0.192/27"), false},
+		{"10.0.0.5-10.0.0.1", rules("10.0.0.0/29"), true},
+		{"10.0.0.0-10.0.1.255", rules("10.0.0.0/24", "10.0.1.0/24"), true},
+		{"10.0.0.0-10.0.2.0", rules("10.0.0.0/24", "10.0.1.0/24"), false},
+		{"10.0.0.1-10.0.0.200", append(rules("10.0.0.0/24"), *parseScopeCheckRule("domain", "example.com", "")), true},
+		{"fd00::/120", rules("fd00::/64"), true},
+		{"fd00::/48", rules("fd00::/64"), false},
+		{"10.0.0.0/24", nil, false},
+	} {
+		got, matched := matchScopeRules(c.target, c.rules, cidrSpans(c.rules))
+		if got.InScope != c.in || matched != c.in {
+			t.Errorf("%s against %d rules: %+v, matched %v; want in scope %v", c.target, len(c.rules), got, matched, c.in)
+		}
+		sc := &Scope{rules: c.rules, spans: cidrSpans(c.rules), unscoped: []string{"acme"}}
+		if got := sc.Check(c.target); got.InScope != c.in {
+			t.Errorf("Scope.Check(%s) against %d rules: %+v; want in scope %v", c.target, len(c.rules), got, c.in)
+		}
+	}
+}
+
+func TestScopeCoverageOfManyRules(t *testing.T) {
+	t.Parallel()
+	var rules []scopeCheckRule
+	for i := range 4096 {
+		if i == 2048 {
+			continue
+		}
+		rules = append(rules, *parseScopeCheckRule("cidr", "", fmt.Sprintf("10.%d.%d.0/20", i>>4, (i&15)<<4)))
+	}
+	start := time.Now()
+	spans := cidrSpans(rules)
+	for range 64 {
+		if _, matched := matchScopeRules("10.0.0.0/8", rules, spans); matched {
+			t.Fatal("10.0.0.0/8 is covered with one /20 missing")
+		}
+	}
+	if _, matched := matchScopeRules("10.0.0.0-10.127.255.255", rules, spans); !matched {
+		t.Error("the half below the gap is not covered")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("64 checks against %d rules took %v", len(rules), d)
 	}
 }
