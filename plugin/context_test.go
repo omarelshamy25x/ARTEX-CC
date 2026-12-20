@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +34,8 @@ func (m *contextStore) ListScopeRules(_ context.Context, taskID int64) ([]tools.
 }
 
 // registerCapture registers a plugin that writes the invocation it receives on
-// stdin to a file, and returns the tool plus a function that reads that file.
+// stdin to a file, and returns the tool plus a function that reads that file,
+// or returns "" when the plugin never ran.
 func registerCapture(t *testing.T, contextFn ContextFunc) (tools.Tool, func() string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -56,6 +59,9 @@ echo '{"content":[{"type":"text","text":"ok"}]}'
 	read := func() string {
 		t.Helper()
 		data, err := os.ReadFile(capture)
+		if errors.Is(err, fs.ErrNotExist) {
+			return ""
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,5 +159,22 @@ func TestInvocation_ContextError(t *testing.T) {
 	_, err := tool.Run(t.Context(), json.RawMessage(`{}`))
 	if err == nil {
 		t.Fatal("expected error when the plugin context cannot be built")
+	}
+}
+
+func TestInvocation_MissingEngagementRefused(t *testing.T) {
+	store := &contextStore{
+		engagements: map[int64]string{1: "Pentest example.com"},
+		scope:       map[int64][]tools.ScopeRule{1: {{Kind: "root_domain", Value: "example.com"}}},
+	}
+	active := func() (int64, int64, *tools.Registry) { return 5, 55, tools.NewRegistry() }
+	tool, read := registerCapture(t, EngagementContext(store, active, "/data", nil))
+
+	_, err := tool.Run(t.Context(), json.RawMessage(`{}`))
+	if err == nil || !strings.Contains(err.Error(), "engagement 5 does not exist") {
+		t.Fatalf("err = %v, want engagement 5 does not exist", err)
+	}
+	if got := read(); got != "" {
+		t.Errorf("plugin ran for a missing engagement with %s", got)
 	}
 }

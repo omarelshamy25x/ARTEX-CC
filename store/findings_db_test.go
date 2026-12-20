@@ -477,6 +477,12 @@ func TestMergeFindingsMock(t *testing.T) {
 	mock.ExpectExec(`WITH revoked AS`).
 		WithArgs(int64(20), RelProves, KindGoal).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`UPDATE finding_traffic_bindings p SET role`).
+		WithArgs(int64(20), int64(10)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`INSERT INTO finding_traffic_bindings`).
+		WithArgs(int64(20), int64(10)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	mock.ExpectExec(`UPDATE findings p SET fingerprint`).
 		WithArgs(int64(10), sqlmock.AnyArg()).

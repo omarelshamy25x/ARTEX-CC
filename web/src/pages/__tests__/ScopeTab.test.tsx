@@ -14,10 +14,10 @@ const entries: ScopeEntry[] = [
   { id: 2, table: 'task', kind: 'root_domain', value: 'example.com', source: 'manual', pending: false, created_at },
 ]
 
-function renderTab() {
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ entries }), { status: 200 }))))
+function renderTab(body: object = { entries }, status = 200) {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status }))))
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
         <ScopeTab />
       </MemoryRouter>
@@ -40,5 +40,11 @@ describe('ScopeTab', () => {
     const narrow = screen.getByText('example.com').closest('li')!
     expect(within(narrow).queryByText('ignored')).not.toBeInTheDocument()
     expect(screen.getByText(/1 entry is too broad to enforce/)).toBeInTheDocument()
+  })
+
+  it('says nothing is in scope when the engagement no longer exists', async () => {
+    renderTab({ error: 'engagement 5 does not exist, so no target is in scope' }, 404)
+    expect(await screen.findByText(/engagement 5 does not exist, so no target is in scope/)).toBeInTheDocument()
+    expect(screen.queryByText(/Every target is allowed/)).not.toBeInTheDocument()
   })
 })

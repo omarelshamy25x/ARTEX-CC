@@ -255,9 +255,12 @@ func (s *Store) ListFindingsForReport(ctx context.Context, explorationID int64) 
 }
 
 func (s *Store) BindFindingTraffic(ctx context.Context, taskID, findingID int64, snapshotID, role, note string, position int) error {
+	// Locking the finding before inserting waits out a merge copying bindings
+	// onto it; the foreign key check would lock it only after the insert, and
+	// the merge's copy of the same exchange would then wait on that insert.
 	res, err := s.ExecContext(ctx, `
 		INSERT INTO finding_traffic_bindings (finding_id, snapshot_id, role, note, position)
-		SELECT id, $2, $3, $4, $5 FROM findings WHERE id = $1 AND task_id = $6
+		SELECT id, $2, $3, $4, $5 FROM findings WHERE id = $1 AND task_id = $6 FOR KEY SHARE
 		ON CONFLICT (finding_id, snapshot_id) DO UPDATE
 		SET role = EXCLUDED.role, note = EXCLUDED.note, position = EXCLUDED.position`,
 		findingID, snapshotID, role, note, position, taskID)
@@ -702,6 +705,9 @@ func (s *Store) mergeFindings(ctx context.Context, taskID, primaryID int64, seco
 		if err := revokeGoalProofsTx(ctx, tx, secID); err != nil {
 			return nil, err
 		}
+		if err := copyTrafficBindingsTx(ctx, tx, secID, rootID); err != nil {
+			return nil, err
+		}
 	}
 
 	// A primary without an endpoint of its own takes over the fingerprint of
@@ -822,6 +828,36 @@ func moveGoalProofsTx(ctx context.Context, tx *sql.Tx, findingID, toNode int64) 
 		findingID, toNode, RelProves)
 	if err != nil {
 		return fmt.Errorf("move goal proofs of finding %d: %w", findingID, err)
+	}
+	return nil
+}
+
+// copyTrafficBindingsTx copies the traffic bindings of a merged finding onto
+// toFinding, after its own and in their order, so a scanner lead whose goal
+// proofs move keeps the traffic that backs it. The merged finding keeps its
+// rows, as it keeps its evidence and assets. An exchange both bind stays the
+// primary's binding, taking the merged finding's role only when that one
+// backs a lead (proof or verification) and the primary's does not.
+func copyTrafficBindingsTx(ctx context.Context, tx *sql.Tx, findingID, toFinding int64) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE finding_traffic_bindings p SET role = s.role
+		FROM finding_traffic_bindings s
+		WHERE p.finding_id = $2 AND s.finding_id = $1 AND s.snapshot_id = p.snapshot_id
+		  AND s.role IN ('proof', 'verification') AND p.role NOT IN ('proof', 'verification')`,
+		findingID, toFinding); err != nil {
+		return fmt.Errorf("upgrade shared traffic bindings of finding %d: %w", findingID, err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO finding_traffic_bindings (finding_id, snapshot_id, role, note, position, created_at)
+		SELECT $2, s.snapshot_id, s.role, s.note,
+		       (SELECT COALESCE(MAX(position) + 1, 0) FROM finding_traffic_bindings WHERE finding_id = $2)
+		         + ROW_NUMBER() OVER (ORDER BY s.position, s.id) - 1,
+		       s.created_at
+		FROM finding_traffic_bindings s
+		WHERE s.finding_id = $1
+		  AND NOT EXISTS (SELECT 1 FROM finding_traffic_bindings p WHERE p.finding_id = $2 AND p.snapshot_id = s.snapshot_id)`,
+		findingID, toFinding); err != nil {
+		return fmt.Errorf("copy traffic bindings of finding %d: %w", findingID, err)
 	}
 	return nil
 }

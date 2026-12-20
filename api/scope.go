@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -18,6 +19,18 @@ func (a *API) registerScopeRoutes(mux *http.ServeMux) {
 }
 
 func (a *API) handleScope(w http.ResponseWriter, r *http.Request) {
+	if tg, ok := a.store.(taskGetter); ok && a.taskID > 0 {
+		task, err := tg.GetTask(a.taskID)
+		if err != nil {
+			slog.Error("get task", "task_id", a.taskID, "err", err)
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if task == nil {
+			writeError(w, http.StatusNotFound, fmt.Sprintf("engagement %d does not exist, so no target is in scope", a.taskID))
+			return
+		}
+	}
 	entries, err := a.store.ListScopeEntries(r.Context(), a.taskID)
 	if err != nil {
 		slog.Error("list scope", "err", err)

@@ -357,7 +357,7 @@ export function ScopeTab() {
     onSuccess: refresh,
     onError: (err: Error) => toast.error(`Failed to remove: ${err.message}`),
   })
-  const entries = scope.data ?? []
+  const entries = scope.isError ? [] : (scope.data ?? [])
   const pending = entries.filter((e) => e.pending)
   const enforced = entries.filter((e) => !e.pending)
   const ignored = enforced.filter((e) => e.ignored).length
@@ -439,7 +439,9 @@ export function ScopeTab() {
       )}
       <Card>
         <CardContent>
-          {enforced.length === 0 ? (
+          {scope.isError ? (
+            <p className="text-sm text-rose-500">Failed to load scope: {scope.error.message}</p>
+          ) : scope.isPending ? null : enforced.length === 0 ? (
             <p className="text-sm text-muted-foreground">No scope entries. Every target is allowed until the first host entry is added.</p>
           ) : (
             <>
