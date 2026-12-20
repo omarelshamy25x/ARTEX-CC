@@ -890,12 +890,17 @@ func copyTrafficBindingsTx(ctx context.Context, tx *sql.Tx, findingID, toFinding
 // proofs move keeps the capture that backs it. One capture backs one finding,
 // so the rows move rather than being copied and the merged finding keeps none.
 func moveFindingEvidenceTx(ctx context.Context, tx *sql.Tx, findingID, toFinding int64) error {
+	// Postgres refuses a window function in an UPDATE's SET clause, so the
+	// rows are numbered in a subquery and the kept finding's next position is
+	// read in another, both from the statement's snapshot.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE finding_evidence_bindings b
-		SET finding_id = $2,
-		    position = (SELECT COALESCE(MAX(position) + 1, 0) FROM finding_evidence_bindings WHERE finding_id = $2)
-		               + ROW_NUMBER() OVER (ORDER BY b.position, b.id) - 1
-		WHERE b.finding_id = $1`, findingID, toFinding); err != nil {
+		SET finding_id = $2, position = base.next + s.ord - 1
+		FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY position, id) AS ord
+		      FROM finding_evidence_bindings WHERE finding_id = $1) s,
+		     (SELECT COALESCE(MAX(position) + 1, 0) AS next
+		      FROM finding_evidence_bindings WHERE finding_id = $2) base
+		WHERE b.id = s.id`, findingID, toFinding); err != nil {
 		return fmt.Errorf("move capture bindings of finding %d: %w", findingID, err)
 	}
 	return nil
