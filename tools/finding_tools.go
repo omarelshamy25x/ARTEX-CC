@@ -210,6 +210,9 @@ func makeListFindings(store Store, explorationID int64) Tool {
 				if tc, err := store.FindingTrafficCount(ctx, f.ID); err == nil && tc > 0 {
 					m["traffic_count"] = tc
 				}
+				if ec, err := store.FindingEvidenceCount(ctx, f.ID); err == nil && ec > 0 {
+					m["evidence_count"] = ec
+				}
 				out = append(out, m)
 			}
 			return jsonResult(out)

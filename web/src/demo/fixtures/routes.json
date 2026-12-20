@@ -2939,7 +2939,7 @@
   },
   {
    "name": "ingest_scanner_output",
-   "description": "Parse output from common security scanners and import the results as assets and/or findings. Supported scanners: nmap (XML or greppable), nuclei (JSONL), httpx (JSONL), ffuf (JSON). nmap hosts not reported up are skipped and counted in hosts_down. A -Pn host with no open, closed or unfiltered ports, most of whose filtered ports gave an unreachable reason (host-unreach, admin-prohibited, no-route and similar), is not imported: the scan never reached it, so it is not a host with no open ports. Each such host is listed in inconclusive_hosts and recorded as a fact (the first 100 of inconclusive_count).\nEach nuclei match of severity low or above becomes a finding without any check, and info matches are dropped. They are stored as leads, and prove_goal refuses a lead until recorded traffic backs it: reproduce each one through the recording proxy and bind it with bind_finding_traffic using role proof or verification, or dismiss_finding it as a false positive. Run nuclei with -duc -ni, an explicit -rl, -proxy set to the recording proxy and -jsonl.",
+   "description": "Parse output from common security scanners and import the results as assets and/or findings. Supported scanners: nmap (XML or greppable), nuclei (JSONL), httpx (JSONL), ffuf (JSON). nmap hosts not reported up are skipped and counted in hosts_down. A -Pn host with no open, closed or unfiltered ports, most of whose filtered ports gave an unreachable reason (host-unreach, admin-prohibited, no-route and similar), is not imported: the scan never reached it, so it is not a host with no open ports. Each such host is listed in inconclusive_hosts and recorded as a fact (the first 100 of inconclusive_count).\nEach nuclei match of severity low or above becomes a finding without any check, and info matches are dropped. They are stored as leads, and prove_goal refuses a lead until recorded evidence backs it: reproduce each one through the recording proxy and bind it with bind_finding_traffic using role proof or verification, or run the reproduction with capture_command_output and bind its output with bind_finding_evidence, or dismiss_finding it as a false positive. Run nuclei with -duc -ni, an explicit -rl, -proxy set to the recording proxy and -jsonl.",
    "read_only": false,
    "category": "enrichment",
    "schema": {
@@ -3118,7 +3118,7 @@
   },
   {
    "name": "bind_finding_evidence",
-   "description": "Bind captured command output to a finding as its proof, for sessions the recording proxy does not cover. Run the command with capture_command_output, then call this with the finding node id and the evidence_id it returned. It records that the output was captured and bound to the finding; it does not judge whether the output shows the issue, which is yours to check. It refuses an evidence id that is not a capture recorded in this engagement, and a file that changed after capture. Use role proof for the capture that demonstrates the issue, or verification for a repeat; baseline and supporting do not count. A lead finding from scanner output proves a goal only once a proof or verification binding exists, by this tool or by bind_finding_traffic.",
+   "description": "Bind captured command output to a finding as its proof, for sessions the recording proxy does not cover. Run the command with capture_command_output, then call this with the finding id and the evidence_id it returned. finding_id is the same finding id capture_command_output, bind_finding_traffic and dismiss_finding take, not the graph node id. It records that the output was captured and bound to the finding; it does not judge whether the output shows the issue, which is yours to check. It refuses an evidence id that is not a capture recorded in this engagement, a file that changed after capture, a capture recorded for another finding, a capture already bound to another finding, and, for a scanner lead, a capture that started before the lead existed. Use role proof for the capture that demonstrates the issue, or verification for a repeat. A lead finding from scanner output proves a goal only once a proof or verification binding exists, by this tool or by bind_finding_traffic.",
    "read_only": false,
    "category": "evidence",
    "schema": {
@@ -3128,11 +3128,15 @@
       "type": "string"
      },
      "finding_id": {
-      "description": "finding node id",
+      "description": "finding id, as the other finding tools take it (not the graph node id)",
       "type": "integer"
      },
      "role": {
-      "description": "proof (default) or verification",
+      "description": "proof for the capture that demonstrates the issue (default), verification for a repeat",
+      "enum": [
+       "proof",
+       "verification"
+      ],
       "type": "string"
      }
     },

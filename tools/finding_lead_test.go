@@ -7,21 +7,26 @@ import (
 	"testing"
 )
 
-// leadMockStore serves the traffic bindings prove_goal checks for a lead
-// finding.
+// leadMockStore serves the traffic and capture bindings prove_goal checks for
+// a lead finding.
 type leadMockStore struct {
 	*explorationMockStore
-	traffic []TrafficBinding
+	traffic  []TrafficBinding
+	evidence []EvidenceBinding
 }
 
 func (m *leadMockStore) ListFindingTraffic(_ context.Context, _ int64) ([]TrafficBinding, error) {
 	return m.traffic, nil
 }
 
+func (m *leadMockStore) ListFindingEvidence(_ context.Context, _ int64) ([]EvidenceBinding, error) {
+	return m.evidence, nil
+}
+
 // newLeadSetup returns a registry whose goal 1 is open and whose finding 2 is a
 // scanner import standing for finding 42, with the given bindings.
-func newLeadSetup(traffic []TrafficBinding, findingPayload map[string]any) (*Registry, *leadMockStore) {
-	ms := &leadMockStore{explorationMockStore: newExplorationMockStore(), traffic: traffic}
+func newLeadSetup(traffic []TrafficBinding, evidence []EvidenceBinding, findingPayload map[string]any) (*Registry, *leadMockStore) {
+	ms := &leadMockStore{explorationMockStore: newExplorationMockStore(), traffic: traffic, evidence: evidence}
 	ms.nodeMap[1] = &Node{ID: 1, Kind: KindGoal, State: "open"}
 	ms.nodeMap[2] = &Node{ID: 2, Kind: KindFinding, State: "confirmed", Payload: findingPayload}
 	ms.listNodes = []Node{{ID: 1, Kind: KindGoal, State: "met"}}
@@ -49,14 +54,14 @@ func leadPayload() map[string]any {
 
 func TestProveGoalRefusesLeadFindingWithoutTraffic(t *testing.T) {
 	t.Parallel()
-	reg, _ := newLeadSetup(nil, leadPayload())
+	reg, _ := newLeadSetup(nil, nil, leadPayload())
 
 	r := runProveGoal(t, reg)
 	if !r.IsError {
 		t.Fatalf("expected refusal, got: %s", r.Content)
 	}
-	if !strings.Contains(r.Content, "still a lead") || !strings.Contains(r.Content, "no traffic is bound") {
-		t.Errorf("refusal = %q, want it to name the lead and the missing traffic", r.Content)
+	if !strings.Contains(r.Content, "still a lead") || !strings.Contains(r.Content, "nothing is bound to it") {
+		t.Errorf("refusal = %q, want it to name the lead and the missing evidence", r.Content)
 	}
 	// bind_finding_traffic takes the finding id, so the refusal has to name it
 	// alongside the node the agent was given.
@@ -70,7 +75,7 @@ func TestProveGoalRefusesLeadFindingWithSupportingTrafficOnly(t *testing.T) {
 	reg, _ := newLeadSetup([]TrafficBinding{
 		{ID: 1, FindingID: 42, SnapshotID: "snap-base", Role: "baseline"},
 		{ID: 2, FindingID: 42, SnapshotID: "snap-ctx", Role: "supporting"},
-	}, leadPayload())
+	}, nil, leadPayload())
 
 	r := runProveGoal(t, reg)
 	if !r.IsError {
@@ -85,7 +90,7 @@ func TestProveGoalAcceptsLeadFindingWithProof(t *testing.T) {
 	t.Parallel()
 	reg, _ := newLeadSetup([]TrafficBinding{
 		{ID: 1, FindingID: 42, SnapshotID: "snap-proof", Role: "proof"},
-	}, leadPayload())
+	}, nil, leadPayload())
 
 	r := runProveGoal(t, reg)
 	if r.IsError {
@@ -100,7 +105,7 @@ func TestProveGoalAcceptsLeadFindingWithVerification(t *testing.T) {
 	t.Parallel()
 	reg, _ := newLeadSetup([]TrafficBinding{
 		{ID: 1, FindingID: 42, SnapshotID: "snap-verify", Role: "verification"},
-	}, leadPayload())
+	}, nil, leadPayload())
 
 	r := runProveGoal(t, reg)
 	if r.IsError {
@@ -112,7 +117,7 @@ func TestProveGoalAcceptsLeadFindingWithVerification(t *testing.T) {
 // a lead, so the new rule does not touch it.
 func TestProveGoalLeavesReportedFindingsAlone(t *testing.T) {
 	t.Parallel()
-	reg, _ := newLeadSetup(nil, map[string]any{"finding_id": float64(42), "summary": "reported by the agent"})
+	reg, _ := newLeadSetup(nil, nil, map[string]any{"finding_id": float64(42), "summary": "reported by the agent"})
 
 	r := runProveGoal(t, reg)
 	if r.IsError {

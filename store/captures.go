@@ -46,9 +46,9 @@ func (s *Store) RecordAgentInput(ctx context.Context, taskID int64, windows []by
 func (s *Store) CommandCapture(ctx context.Context, taskID int64, evidenceID string) (*tools.CommandCapture, error) {
 	c := tools.CommandCapture{EvidenceID: evidenceID}
 	err := s.QueryRowContext(ctx, `
-		SELECT id, command, description, sha256, output_offset, finished_at FROM command_captures
+		SELECT id, command, description, sha256, output_offset, started_at, finished_at FROM command_captures
 		WHERE task_id = $1 AND evidence_id = $2 AND finished_at IS NOT NULL`, taskID, evidenceID).
-		Scan(&c.ID, &c.Command, &c.Description, &c.SHA256, &c.OutputOffset, &c.FinishedAt)
+		Scan(&c.ID, &c.Command, &c.Description, &c.SHA256, &c.OutputOffset, &c.StartedAt, &c.FinishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

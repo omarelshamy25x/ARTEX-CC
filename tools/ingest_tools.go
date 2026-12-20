@@ -25,8 +25,9 @@ func makeIngestScannerOutput(store Store, taskID, explorationID int64) Tool {
 			"is not imported: the scan never reached it, so it is not a host with no open ports. Each such host is listed " +
 			"in inconclusive_hosts and recorded as a fact (the first 100 of inconclusive_count).\n" +
 			"Each nuclei match of severity low or above becomes a finding without any check, and info matches are dropped. " +
-			"They are stored as leads, and prove_goal refuses a lead until recorded traffic backs it: reproduce each one " +
-			"through the recording proxy and bind it with bind_finding_traffic using role proof or verification, or " +
+			"They are stored as leads, and prove_goal refuses a lead until recorded evidence backs it: reproduce each one " +
+			"through the recording proxy and bind it with bind_finding_traffic using role proof or verification, or run the " +
+			"reproduction with capture_command_output and bind its output with bind_finding_evidence, or " +
 			"dismiss_finding it as a false positive. " +
 			"Run nuclei with -duc -ni, an explicit -rl, -proxy set to the recording proxy and -jsonl.",
 		Schema: obj(map[string]any{

@@ -547,12 +547,18 @@ func (s *Store) exportCompanies(ctx context.Context, taskID int64) ([]map[string
 	return out, nil
 }
 
+// legacyFindingEvidenceKeys are the node payload keys a build that kept a
+// finding's evidence binding in the payload wrote. The binding is a row of
+// finding_evidence_bindings now and nothing reads these, so a bundle that
+// still carries them is imported without them rather than left looking bound.
+var legacyFindingEvidenceKeys = []string{"verified_evidence_id", "verified_evidence_role"}
+
 // importNodePayload returns the payload JSON stored for an imported node. A
 // fact's server-set verification keys name traffic and captures on the
 // exporting server, and factVerified trusts them, so they are dropped rather
 // than carried across: an imported fact stays unverified until it is bound
-// again here. A finding's evidence binding is dropped the same way, so an
-// imported lead cannot arrive already proved.
+// again here. A finding's evidence bindings are rows of this server's table
+// and are not exported, so an imported lead cannot arrive already proved.
 func importNodePayload(kind string, payload any) []byte {
 	if m, ok := payload.(map[string]any); ok {
 		var clean map[string]any
@@ -563,8 +569,9 @@ func importNodePayload(kind string, payload any) []byte {
 			delete(clean, tools.FactVerifiedEvidence)
 		case KindFinding:
 			clean = maps.Clone(m)
-			delete(clean, tools.FindingEvidenceKey)
-			delete(clean, tools.FindingEvidenceRoleKey)
+			for _, key := range legacyFindingEvidenceKeys {
+				delete(clean, key)
+			}
 		}
 		if clean != nil {
 			payload = clean

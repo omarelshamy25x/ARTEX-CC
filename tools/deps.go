@@ -91,6 +91,17 @@ type Store interface {
 	BoundSnapshotIDs(ctx context.Context) ([]string, error)
 	FindingTrafficCount(ctx context.Context, findingID int64) (int, error)
 
+	// Finding-evidence bindings: the output of a capture_command_output run
+	// bound to a finding, so a session without the recording proxy can back
+	// one. TaskFinding returns nil when taskID has no finding findingID, and
+	// EvidenceBindingFinding returns the finding evidenceID is already bound
+	// to in taskID, or 0.
+	TaskFinding(ctx context.Context, taskID, findingID int64) (*TaskFinding, error)
+	BindFindingEvidence(ctx context.Context, taskID, findingID int64, evidenceID, role string, position int) error
+	ListFindingEvidence(ctx context.Context, findingID int64) ([]EvidenceBinding, error)
+	FindingEvidenceCount(ctx context.Context, findingID int64) (int, error)
+	EvidenceBindingFinding(ctx context.Context, taskID int64, evidenceID string) (int64, error)
+
 	// Agent inputs and command captures, so a fact can be verified against
 	// what capture_command_output saved. StartCommandCapture records a
 	// command before it runs and FinishCommandCapture the evidence it saved;
@@ -618,7 +629,28 @@ type CommandCapture struct {
 	Description  string    `json:"description"`
 	SHA256       string    `json:"sha256"`
 	OutputOffset int64     `json:"output_offset"`
+	StartedAt    time.Time `json:"started_at"`
 	FinishedAt   time.Time `json:"finished_at"`
+}
+
+// TaskFinding is a finding of the active engagement: the task-scoped id the
+// finding tools take, and the graph node that carries its payload and state.
+type TaskFinding struct {
+	ID        int64     `json:"id"`
+	NodeID    int64     `json:"node_id"`
+	Status    string    `json:"status"`
+	Worker    string    `json:"worker"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// EvidenceBinding is a capture_command_output run's output bound to a finding
+// as its proof or verification.
+type EvidenceBinding struct {
+	ID         int64  `json:"id"`
+	FindingID  int64  `json:"finding_id"`
+	EvidenceID string `json:"evidence_id"`
+	Role       string `json:"role"`
+	Position   int    `json:"position"`
 }
 
 // ActivityEntry holds the parameters for logging an exploration activity event.

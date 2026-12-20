@@ -18,43 +18,44 @@ import (
 )
 
 type mockStore struct {
-	reactivateHintErr error
-	listHints         []tools.Hint
-	graphOverview     *tools.Overview
-	graphOverviewErr  error
-	rootDesc          string
-	rootGoal          string
-	rootErr           error
-	listNodes         []tools.Node
-	listNodesErr      error
-	edges             []tools.Edge
-	edgesErr          error
-	listFindings      []tools.Finding
-	listFindingsErr   error
-	listFindingTraff  []tools.TrafficBinding
-	listAssets        []tools.Asset
-	listAssetsTotal   int
-	listAssetsErr     error
-	listActivity      []tools.Activity
-	listActivityErr   error
-	listCoverageGaps  *tools.CoverageGaps
-	listCoverageErr   error
-	listCredentials   []tools.Credential
-	listCredErr       error
-	listConstraints   []tools.Constraint
-	listConstraintErr error
-	dismissErr        error
-	addNodeID         int64
-	addNodeErr        error
-	addConstraintID   int64
-	addConstraintErr  error
-	targetChanges     []tools.TargetChange
-	wrapup            []tools.WrapupRow
-	wrapupErr         error
-	signals           []tools.WrapupSignal
-	wrapupMu          sync.Mutex
-	scopeChecks       [][]string
-	inScope           []string
+	reactivateHintErr   error
+	listHints           []tools.Hint
+	graphOverview       *tools.Overview
+	graphOverviewErr    error
+	rootDesc            string
+	rootGoal            string
+	rootErr             error
+	listNodes           []tools.Node
+	listNodesErr        error
+	edges               []tools.Edge
+	edgesErr            error
+	listFindings        []tools.Finding
+	listFindingsErr     error
+	listFindingTraff    []tools.TrafficBinding
+	listAssets          []tools.Asset
+	listAssetsTotal     int
+	listAssetsErr       error
+	listActivity        []tools.Activity
+	listActivityErr     error
+	listCoverageGaps    *tools.CoverageGaps
+	listCoverageErr     error
+	listCredentials     []tools.Credential
+	listCredErr         error
+	listConstraints     []tools.Constraint
+	listConstraintErr   error
+	dismissErr          error
+	addNodeID           int64
+	addNodeErr          error
+	addConstraintID     int64
+	addConstraintErr    error
+	targetChanges       []tools.TargetChange
+	wrapup              []tools.WrapupRow
+	wrapupErr           error
+	signals             []tools.WrapupSignal
+	wrapupMu            sync.Mutex
+	scopeChecks         [][]string
+	inScope             []string
+	listFindingEvidence []tools.EvidenceBinding
 }
 
 func (m *mockStore) InsertAsset(context.Context, int64, tools.AssetInput) (int64, error) {
@@ -212,6 +213,26 @@ func (m *mockStore) BindFindingTraffic(context.Context, int64, int64, string, st
 }
 func (m *mockStore) ListFindingTraffic(_ context.Context, _ int64) ([]tools.TrafficBinding, error) {
 	return m.listFindingTraff, nil
+}
+
+func (m *mockStore) TaskFinding(_ context.Context, _, _ int64) (*tools.TaskFinding, error) {
+	return nil, nil
+}
+
+func (m *mockStore) BindFindingEvidence(_ context.Context, _, _ int64, _, _ string, _ int) error {
+	return nil
+}
+
+func (m *mockStore) ListFindingEvidence(_ context.Context, _ int64) ([]tools.EvidenceBinding, error) {
+	return m.listFindingEvidence, nil
+}
+
+func (m *mockStore) FindingEvidenceCount(_ context.Context, _ int64) (int, error) {
+	return 0, nil
+}
+
+func (m *mockStore) EvidenceBindingFinding(_ context.Context, _ int64, _ string) (int64, error) {
+	return 0, nil
 }
 
 func (m *mockStore) BoundSnapshotIDs(_ context.Context) ([]string, error) {

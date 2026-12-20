@@ -310,6 +310,18 @@ CREATE TABLE IF NOT EXISTS finding_traffic_bindings (
 CREATE INDEX IF NOT EXISTS idx_finding_traffic_order ON finding_traffic_bindings(finding_id, position, id);
 CREATE INDEX IF NOT EXISTS idx_finding_traffic_snapshot ON finding_traffic_bindings(snapshot_id);
 
+CREATE TABLE IF NOT EXISTS finding_evidence_bindings (
+    id BIGSERIAL PRIMARY KEY,
+    finding_id BIGINT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    evidence_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'proof' CHECK (role IN ('proof','verification')),
+    position INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE(finding_id, evidence_id)
+);
+CREATE INDEX IF NOT EXISTS idx_finding_evidence_order ON finding_evidence_bindings(finding_id, position, id);
+CREATE INDEX IF NOT EXISTS idx_finding_evidence_capture ON finding_evidence_bindings(evidence_id);
+
 CREATE TABLE IF NOT EXISTS task_credentials (
     id         BIGSERIAL PRIMARY KEY,
     task_id    BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

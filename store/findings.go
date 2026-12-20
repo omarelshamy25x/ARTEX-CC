@@ -321,6 +321,90 @@ func (s *Store) FindingTrafficCount(ctx context.Context, findingID int64) (int, 
 // FindPotentialDuplicates returns the live findings of an exploration that may
 // describe the same issue as a new finding. It is advisory, so it errs on the
 // side of listing a candidate rather than missing one.
+// TaskFinding returns the finding taskID holds under the task-scoped id
+// findingID, or nil when there is none. The id is the one the finding tools
+// take; the node it returns is where the graph keeps the finding's payload.
+func (s *Store) TaskFinding(ctx context.Context, taskID, findingID int64) (*tools.TaskFinding, error) {
+	f := tools.TaskFinding{ID: findingID}
+	err := s.QueryRowContext(ctx, `
+		SELECT COALESCE(node_id, 0), COALESCE(status, ''), COALESCE(worker, ''), created_at
+		FROM findings WHERE id = $1 AND task_id = $2`, findingID, taskID).
+		Scan(&f.NodeID, &f.Status, &f.Worker, &f.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &f, nil
+}
+
+func (s *Store) BindFindingEvidence(ctx context.Context, taskID, findingID int64, evidenceID, role string, position int) error {
+	res, err := s.ExecContext(ctx, `
+		INSERT INTO finding_evidence_bindings (finding_id, evidence_id, role, position)
+		SELECT id, $2, $3, $4 FROM findings WHERE id = $1 AND task_id = $5
+		ON CONFLICT (finding_id, evidence_id) DO UPDATE
+		SET role = EXCLUDED.role, position = EXCLUDED.position`,
+		findingID, evidenceID, role, position, taskID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("finding %d not found", findingID)
+	}
+	return nil
+}
+
+func (s *Store) ListFindingEvidence(ctx context.Context, findingID int64) ([]tools.EvidenceBinding, error) {
+	rows, err := s.QueryContext(ctx, `
+		SELECT id, finding_id, evidence_id, role, position
+		FROM finding_evidence_bindings
+		WHERE finding_id = $1
+		ORDER BY position, id`, findingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []tools.EvidenceBinding
+	for rows.Next() {
+		var b tools.EvidenceBinding
+		if err := rows.Scan(&b.ID, &b.FindingID, &b.EvidenceID, &b.Role, &b.Position); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) FindingEvidenceCount(ctx context.Context, findingID int64) (int, error) {
+	var count int
+	err := s.QueryRowContext(ctx, `SELECT COUNT(*) FROM finding_evidence_bindings WHERE finding_id = $1`, findingID).Scan(&count)
+	return count, err
+}
+
+// EvidenceBindingFinding returns the finding of taskID that evidenceID is
+// already bound to, or 0. A capture backs one finding: two findings claiming
+// the same output would let one reproduction prove both.
+func (s *Store) EvidenceBindingFinding(ctx context.Context, taskID int64, evidenceID string) (int64, error) {
+	var findingID int64
+	err := s.QueryRowContext(ctx, `
+		SELECT b.finding_id FROM finding_evidence_bindings b
+		JOIN findings f ON f.id = b.finding_id
+		WHERE b.evidence_id = $1 AND f.task_id = $2
+		ORDER BY b.id LIMIT 1`, evidenceID, taskID).Scan(&findingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return findingID, nil
+}
+
 func (s *Store) FindPotentialDuplicates(ctx context.Context, explorationID int64, vulnclass, severity string, assetIDs []int64) ([]tools.Finding, error) {
 	rows, err := s.QueryContext(ctx, `
 		SELECT f.id, f.vulnclass, f.severity, f.summary, f.asset_ids,

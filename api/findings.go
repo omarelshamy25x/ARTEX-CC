@@ -84,10 +84,12 @@ func (a *API) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 	for _, f := range findings {
 		if f.ID == id {
 			bindings, _ := a.store.ListFindingTraffic(r.Context(), id)
+			evidence, _ := a.store.ListFindingEvidence(r.Context(), id)
 			result := map[string]any{}
 			b, _ := json.Marshal(f)
 			json.Unmarshal(b, &result)
 			result["traffic_bindings"] = bindings
+			result["evidence_bindings"] = evidence
 			timestamps := a.findingTimestamps(r.Context())
 			if ts, ok := timestamps[f.ID]; ok {
 				result["created_at"] = ts

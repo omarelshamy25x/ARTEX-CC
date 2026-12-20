@@ -61,8 +61,9 @@ func (m *captureMockStore) StartCommandCapture(_ context.Context, taskID int64, 
 		return 0, errors.New("database unavailable")
 	}
 	id := int64(len(m.inputs) + 1)
-	m.inputs = append(m.inputs, &mockInput{taskID: taskID, at: m.tick(), windows: windows,
-		capture: &CommandCapture{ID: id, Command: command, Description: description}})
+	at := m.tick()
+	m.inputs = append(m.inputs, &mockInput{taskID: taskID, at: at, windows: windows,
+		capture: &CommandCapture{ID: id, Command: command, Description: description, StartedAt: at}})
 	return id, nil
 }
 

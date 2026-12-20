@@ -60,7 +60,7 @@ func RegisterEvidenceTools(reg *Registry, evidenceStore *evidence.Store, store S
 	reg.Register(makeGetEvidence(evidenceStore))
 	reg.Register(makeCaptureCommandOutput(evidenceStore, store, taskID, exec, risk))
 	reg.Register(makeBindFactEvidence(evidenceStore, store, taskID, explorationID))
-	reg.Register(makeBindFindingEvidence(evidenceStore, store, taskID, explorationID))
+	reg.Register(makeBindFindingEvidence(evidenceStore, store, taskID))
 }
 
 func makeSaveEvidence(es *evidence.Store, store Store, taskID int64) Tool {

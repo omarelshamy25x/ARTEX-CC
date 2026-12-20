@@ -5,39 +5,32 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/SREsAreHumanToo/ARTEX-CC/evidence"
 )
 
-// FindingEvidenceKey is the finding payload key bind_finding_evidence sets to
-// the capture_command_output evidence bound as the finding's proof, and
-// FindingEvidenceRoleKey the role it was bound with. Only the server writes
-// them: report_finding builds its payload from named fields, and an imported
-// finding has them dropped, so a lead cannot arrive already proved.
-const (
-	FindingEvidenceKey     = "verified_evidence_id"
-	FindingEvidenceRoleKey = "verified_evidence_role"
-)
-
-// findingEvidenceRoles are the roles that back a finding. A baseline or a
-// supporting capture does not, since neither claims the output shows the
-// issue.
+// findingEvidenceRoles are the roles that back a finding. A capture is bound
+// as one of these, and the table holds nothing else, so a binding is always
+// proof or verification of the finding it names.
 var findingEvidenceRoles = map[string]bool{"proof": true, "verification": true}
 
-func makeBindFindingEvidence(es *evidence.Store, store Store, taskID, explorationID int64) Tool {
+func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool {
 	return Tool{
 		Name:     "bind_finding_evidence",
 		Category: CategoryEvidence,
 		Description: "Bind captured command output to a finding as its proof, for sessions the recording proxy does not cover. " +
-			"Run the command with capture_command_output, then call this with the finding node id and the evidence_id it returned. " +
+			"Run the command with capture_command_output, then call this with the finding id and the evidence_id it returned. " +
+			"finding_id is the same finding id capture_command_output, bind_finding_traffic and dismiss_finding take, not the graph node id. " +
 			"It records that the output was captured and bound to the finding; it does not judge whether the output shows the issue, which is yours to check. " +
-			"It refuses an evidence id that is not a capture recorded in this engagement, and a file that changed after capture. " +
-			"Use role proof for the capture that demonstrates the issue, or verification for a repeat; baseline and supporting do not count. " +
+			"It refuses an evidence id that is not a capture recorded in this engagement, a file that changed after capture, a capture recorded for another finding, a capture already bound to another finding, " +
+			"and, for a scanner lead, a capture that started before the lead existed. " +
+			"Use role proof for the capture that demonstrates the issue, or verification for a repeat. " +
 			"A lead finding from scanner output proves a goal only once a proof or verification binding exists, by this tool or by bind_finding_traffic.",
 		Schema: obj(map[string]any{
-			"finding_id":  intp("finding node id"),
+			"finding_id":  intp("finding id, as the other finding tools take it (not the graph node id)"),
 			"evidence_id": str("evidence_id capture_command_output returned for the command whose output backs the finding"),
-			"role":        str("proof (default) or verification"),
+			"role":        enm([]string{"proof", "verification"}, "proof for the capture that demonstrates the issue (default), verification for a repeat"),
 		}, "finding_id", "evidence_id"),
 		Run: func(ctx context.Context, in json.RawMessage) (Result, error) {
 			var a struct {
@@ -58,12 +51,20 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID, exploratio
 				role = "proof"
 			}
 			if !findingEvidenceRoles[role] {
-				return errResult(fmt.Sprintf("role %q does not back a finding: use proof for the capture that demonstrates the issue, or verification for a repeat; baseline and supporting do not count", role)), nil
+				return errResult(fmt.Sprintf("role %q does not back a finding: use proof for the capture that demonstrates the issue, or verification for a repeat", role)), nil
 			}
-			node, err := store.ExplorationNode(ctx, explorationID, findingID)
-			if err != nil || node == nil || node.Kind != KindFinding {
-				return errResult("finding_id must be a finding node"), nil
+
+			finding, err := store.TaskFinding(ctx, taskID, findingID)
+			if err != nil {
+				return errResult("bind_finding_evidence failed: " + err.Error()), nil
 			}
+			if finding == nil {
+				return errResult(fmt.Sprintf("finding %d is not a finding of this engagement", findingID)), nil
+			}
+			if finding.NodeID == 0 {
+				return errResult(fmt.Sprintf("finding %d has no graph node to record the binding on", findingID)), nil
+			}
+
 			capture, err := store.CommandCapture(ctx, taskID, evidenceID)
 			if err != nil {
 				return errResult("bind_finding_evidence failed: " + err.Error()), nil
@@ -71,6 +72,25 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID, exploratio
 			if capture == nil || es == nil {
 				return errResult(fmt.Sprintf("evidence %q is not output capture_command_output recorded in this engagement", evidenceID)), nil
 			}
+			recorded, err := es.Get(ctx, evidenceID)
+			if err != nil {
+				return errResult(fmt.Sprintf("evidence %s: %s", evidenceID, err.Error())), nil
+			}
+			if recorded.FindingID != 0 && recorded.FindingID != findingID {
+				return errResult(fmt.Sprintf("evidence %s was captured for finding %d, not finding %d", evidenceID, recorded.FindingID, findingID)), nil
+			}
+			boundTo, err := store.EvidenceBindingFinding(ctx, taskID, evidenceID)
+			if err != nil {
+				return errResult("bind_finding_evidence failed: " + err.Error()), nil
+			}
+			if boundTo != 0 && boundTo != findingID {
+				return errResult(fmt.Sprintf("evidence %s is already bound to finding %d; a capture backs one finding, so capture the reproduction for finding %d and bind that", evidenceID, boundTo, findingID)), nil
+			}
+			if finding.Status == FindingStatusLead && capture.StartedAt.Before(finding.CreatedAt) {
+				return errResult(fmt.Sprintf("evidence %s started at %s, before finding %d was imported at %s; a lead is proved by reproducing it after it is imported, so capture the reproduction and bind that",
+					evidenceID, capture.StartedAt.UTC().Format(time.RFC3339), findingID, finding.CreatedAt.UTC().Format(time.RFC3339))), nil
+			}
+
 			output, err := capturedOutput(ctx, es, capture)
 			if err != nil {
 				return errResult(fmt.Sprintf("evidence %s: %s", evidenceID, err.Error())), nil
@@ -78,12 +98,16 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID, exploratio
 			if strings.TrimSpace(stripANSI(output)) == "" {
 				return errResult(fmt.Sprintf("evidence %s holds no output; a capture that printed nothing does not back a finding", evidenceID)), nil
 			}
-			merge := map[string]any{FindingEvidenceKey: evidenceID, FindingEvidenceRoleKey: role}
-			if err := store.UpdateNodeFields(ctx, explorationID, findingID, "", merge); err != nil {
+
+			existing, err := store.ListFindingEvidence(ctx, findingID)
+			if err != nil {
 				return errResult("bind_finding_evidence failed: " + err.Error()), nil
 			}
-			msg := fmt.Sprintf("finding %d is backed by the output of evidence %s (role %s)", findingID, evidenceID, role)
-			if lead, _ := findingLead(node); lead {
+			if err := store.BindFindingEvidence(ctx, taskID, findingID, evidenceID, role, len(existing)); err != nil {
+				return errResult("bind_finding_evidence failed: " + err.Error()), nil
+			}
+			msg := fmt.Sprintf("finding %d (node %d) is backed by the output of evidence %s (role %s)", findingID, finding.NodeID, evidenceID, role)
+			if finding.Status == FindingStatusLead {
 				msg += "; it came from scanner output, and prove_goal will take it now"
 			}
 			return textResult(msg), nil
