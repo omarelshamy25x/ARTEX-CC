@@ -865,7 +865,7 @@ func cmdServe(args []string) {
 			os.Exit(1)
 		}
 		apiOpts = append(apiOpts, api.WithApprovalTimeout(approvalTimeout))
-		if chatShell, err = setupRunnerShell(runner, *listen); err != nil {
+		if chatShell, err = setupRunnerShell(runner, *listen, os.Geteuid()); err != nil {
 			slog.Error("setting up the chat shell failed", "err", err)
 			os.Exit(1)
 		}
@@ -1488,14 +1488,15 @@ func cmdVersion(args []string) {
 // have a shell, the command drops to the base executor uid (offset 0, which
 // no conversation ever gets), so it cannot reach the data directory or
 // another conversation's workspace. An invalid setting is an error rather
-// than no drop, which would run the command as root.
+// than no drop, which would run the command as root. Without the drop, chat
+// conversations may not run it unless ARTEX_CHAT_SHELL=on.
 func evidenceExecConfig() (tools.ExecConfig, error) {
 	cfg, _, err := api.ResolveShell(os.Getenv, os.Geteuid())
 	if err != nil {
 		return tools.ExecConfig{}, err
 	}
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
-		return tools.ExecConfig{}, nil
+		return tools.ExecConfig{RefuseChat: !cfg.Capture}, nil
 	}
 	return tools.ExecConfig{Drop: true, UID: cfg.UID, GID: cfg.GID}, nil
 }
@@ -1568,11 +1569,12 @@ func listenPorts(addrs ...string) []int {
 	return ports
 }
 
-// setupRunnerShell gives chat conversations the Bash tool per
-// ARTEX_CHAT_SHELL, behind the scope hook on this server's listener, and
-// reports whether they have it.
-func setupRunnerShell(runner *api.Runner, listen string) (bool, error) {
-	cfg, warning, err := api.ResolveShell(os.Getenv, os.Geteuid())
+// setupRunnerShell gives chat conversations the Bash tool and
+// capture_command_output per ARTEX_CHAT_SHELL, behind the scope hook on this
+// server's listener, and reports whether they have Bash. euid is the
+// server's effective user id.
+func setupRunnerShell(runner *api.Runner, listen string, euid int) (bool, error) {
+	cfg, warning, err := api.ResolveShell(os.Getenv, euid)
 	if err != nil {
 		return false, err
 	}
@@ -1586,9 +1588,13 @@ func setupRunnerShell(runner *api.Runner, listen string) (bool, error) {
 	if warning != "" {
 		slog.Warn(warning)
 	}
+	if !cfg.Capture {
+		slog.Info("chat agents have no command execution: serve cannot run their commands as an unprivileged executor user here, so they get neither Bash nor capture_command_output; ARTEX_CHAT_SHELL=on gives them both, running as this server's user")
+		return false, runner.SetShell(cfg)
+	}
 	if !cfg.Enabled {
 		slog.Info("chat agents have no shell (ARTEX_CHAT_SHELL); they use ARTEX tools only")
-		return false, nil
+		return false, runner.SetShell(cfg)
 	}
 	cfg.NoNewPrivs = cfg.Drop && execEgressOn()
 	slog.Info("chat agents have a Bash tool behind the scope gate", "drop", cfg.Drop, "no_new_privs", cfg.NoNewPrivs, "uids_from", cfg.UID, "gids_from", cfg.GID)

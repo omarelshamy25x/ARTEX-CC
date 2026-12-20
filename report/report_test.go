@@ -77,6 +77,95 @@ func TestMarkdownShowsEndpoint(t *testing.T) {
 	}
 }
 
+// TestMarkdownListsLeadsApart: an unreproduced scanner lead is not counted or
+// listed as a confirmed finding, while a lead backed by proof or verification
+// traffic is, marked as a lead.
+func TestMarkdownListsLeadsApart(t *testing.T) {
+	t.Parallel()
+	out := Markdown(Input{
+		GeneratedAt: time.Now(),
+		Findings: []ReportFinding{
+			{ID: 1, Name: "IDOR", Severity: "high", Summary: "any user", Evidence: "GET /api/users/2 200", Status: "pending"},
+			{ID: 2, Name: "Log4Shell", Severity: "critical", Summary: "nuclei: Log4Shell", Evidence: "template: cve-2021-44228", Status: FindingStatusLead},
+			{ID: 3, Name: "Exposed .git", Severity: "medium", Summary: "nuclei: git config", Status: FindingStatusLead, LeadBacked: true},
+			{ID: 4, Name: "Old jQuery", Severity: "low", Summary: "nuclei: jquery", Status: FindingStatusLead},
+		},
+	})
+	for _, want := range []string{
+		"- Confirmed findings: **2**\n",
+		"- Unreproduced scanner leads: **2** (not confirmed, listed separately)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("summary missing %q:\n%s", want, out)
+		}
+	}
+
+	findings, leads, ok := strings.Cut(out, "## Unreproduced scanner leads\n")
+	if !ok {
+		t.Fatalf("no lead section:\n%s", out)
+	}
+	for _, want := range []string{
+		"### 1. [HIGH] IDOR\n",
+		"### 2. [MEDIUM] Exposed .git\n\n_Scanner lead, backed by recorded traffic bound as proof or verification._\n",
+	} {
+		if !strings.Contains(findings, want) {
+			t.Errorf("findings section missing %q:\n%s", want, findings)
+		}
+	}
+	for _, unwanted := range []string{"Log4Shell", "Old jQuery"} {
+		if strings.Contains(findings, unwanted) {
+			t.Errorf("unreproduced lead %q listed before the lead section:\n%s", unwanted, findings)
+		}
+	}
+	if n := strings.Count(out, "_Scanner lead, backed"); n != 1 {
+		t.Errorf("backed lead markers = %d, want 1", n)
+	}
+
+	for _, want := range []string{
+		"Nobody has reproduced them, so they are not confirmed findings",
+		"### 1. [CRITICAL] Log4Shell\n\nnuclei: Log4Shell\n\n**Scanner output:**\n\n```\ntemplate: cve-2021-44228\n```\n",
+		"### 2. [LOW] Old jQuery\n",
+	} {
+		if !strings.Contains(leads, want) {
+			t.Errorf("lead section missing %q:\n%s", want, leads)
+		}
+	}
+	for _, unwanted := range []string{"IDOR", "Exposed .git", "PoC / Evidence"} {
+		if strings.Contains(leads, unwanted) {
+			t.Errorf("lead section holds %q:\n%s", unwanted, leads)
+		}
+	}
+}
+
+func TestMarkdownOnlyLeads(t *testing.T) {
+	t.Parallel()
+	out := Markdown(Input{
+		GeneratedAt: time.Now(),
+		Findings:    []ReportFinding{{ID: 1, Name: "Log4Shell", Severity: "critical", Status: FindingStatusLead}},
+	})
+	for _, want := range []string{
+		"Confirmed findings: **0**",
+		"Unreproduced scanner leads: **1**",
+		"_No vulnerabilities confirmed this time._",
+		"## Unreproduced scanner leads\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestMarkdownWithoutLeadsHasNoLeadSection(t *testing.T) {
+	t.Parallel()
+	out := Markdown(Input{
+		GeneratedAt: time.Now(),
+		Findings:    []ReportFinding{{ID: 1, Name: "IDOR", Severity: "high", Status: "pending"}},
+	})
+	if strings.Contains(out, "lead") {
+		t.Errorf("report without leads mentions them:\n%s", out)
+	}
+}
+
 func TestInlineCode(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
@@ -593,6 +682,7 @@ func TestEvidenceWithFenceStaysInBlock(t *testing.T) {
 	f := &ExportFinding{ID: 7, Name: "x", Severity: "high", Evidence: ev, CreatedAt: time.Unix(1, 0)}
 	for name, md := range map[string]string{
 		"report":  Markdown(Input{Findings: []ReportFinding{{ID: 7, Name: "x", Severity: "high", Evidence: ev}}}),
+		"lead":    Markdown(Input{Findings: []ReportFinding{{ID: 7, Name: "x", Severity: "high", Evidence: ev, Status: FindingStatusLead}}}),
 		"summary": FindingsMarkdown([]*ExportFinding{f}, time.Unix(2, 0)),
 		"single":  SingleFindingMarkdown(f, time.Unix(2, 0)),
 	} {

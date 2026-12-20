@@ -214,6 +214,9 @@ func (m *mockStore) BindFindingTraffic(context.Context, int64, int64, string, st
 func (m *mockStore) ListFindingTraffic(_ context.Context, _ int64) ([]tools.TrafficBinding, error) {
 	return m.listFindingTraff, nil
 }
+func (m *mockStore) ListFindingTrafficByFinding(context.Context, []int64) (map[int64][]tools.TrafficBinding, error) {
+	return nil, nil
+}
 
 func (m *mockStore) TaskFinding(_ context.Context, _, _ int64) (*tools.TaskFinding, error) {
 	return nil, nil
@@ -225,6 +228,10 @@ func (m *mockStore) BindFindingEvidence(_ context.Context, _, _ int64, _, _ stri
 
 func (m *mockStore) ListFindingEvidence(_ context.Context, _ int64) ([]tools.EvidenceBinding, error) {
 	return m.listFindingEvidence, nil
+}
+
+func (m *mockStore) ListFindingEvidenceByFinding(_ context.Context, _ []int64) (map[int64][]tools.EvidenceBinding, error) {
+	return nil, nil
 }
 
 func (m *mockStore) FindingEvidenceCount(_ context.Context, _ int64) (int, error) {

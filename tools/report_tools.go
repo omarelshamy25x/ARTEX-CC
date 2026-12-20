@@ -16,7 +16,7 @@ func makeGenerateReport(store Store, taskID, explorationID int64) Tool {
 	return Tool{
 		Name:        "generate_report",
 		Category:    CategoryReporting,
-		Description: "Generate a Markdown penetration test report from the current engagement's findings, assets, and coverage, with a Target changes section listing every recorded change to a target, whether it was restored to its baseline, and how long it went with no live owner.",
+		Description: "Generate a Markdown penetration test report from the current engagement's findings, assets, and coverage. Scanner leads without traffic bound as proof or verification are listed in their own section, not counted as confirmed findings. A Target changes section lists every recorded change to a target, whether it was restored to its baseline, and how long it went with no live owner.",
 		ReadOnly:    true,
 		Schema:      obj(map[string]any{}),
 		Run: func(ctx context.Context, _ json.RawMessage) (Result, error) {
@@ -35,6 +35,17 @@ func makeGenerateReport(store Store, taskID, explorationID int64) Tool {
 				return errResult(err.Error()), nil
 			}
 
+			var leadIDs []int64
+			for _, f := range findings {
+				if f.Status == FindingStatusLead {
+					leadIDs = append(leadIDs, f.ID)
+				}
+			}
+			backing, err := leadFindingsBacking(ctx, store, leadIDs)
+			if err != nil {
+				return errResult(err.Error()), nil
+			}
+
 			reportFindings := make([]report.ReportFinding, len(findings))
 			for i, f := range findings {
 				reportFindings[i] = report.ReportFinding{
@@ -45,7 +56,9 @@ func makeGenerateReport(store Store, taskID, explorationID int64) Tool {
 					Summary:   f.Summary,
 					Evidence:  f.Evidence,
 					Endpoint:  f.Location.String(),
+					Status:    f.Status,
 
+					LeadBacked:         backing[f.ID].backed,
 					SupersededByReopen: f.SupersededByReopen,
 				}
 			}

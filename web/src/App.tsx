@@ -59,6 +59,7 @@ function MainLayout() {
   useKeyboardShortcuts()
   useDocumentTitle()
 
+  const { pathname } = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [showPalette, setShowPalette] = useState(false)
@@ -100,7 +101,7 @@ function MainLayout() {
         <Header onToggleSidebar={toggleSidebar} onOpenPalette={() => setShowPalette(true)} />
         <main className={cn('flex-1 overflow-y-auto', content_layout === 'centered' && 'mx-auto w-full max-w-screen-2xl')}>
           <ConnectionBanner />
-          <ErrorBoundary>
+          <ErrorBoundary resetKey={pathname}>
             <Suspense fallback={<PageLoader />}>
               <Routes>
                 <Route path="/" element={<Dashboard />} />

@@ -15,12 +15,28 @@ type leadMockStore struct {
 	evidence []EvidenceBinding
 }
 
-func (m *leadMockStore) ListFindingTraffic(_ context.Context, _ int64) ([]TrafficBinding, error) {
-	return m.traffic, nil
+func (m *leadMockStore) ListFindingTrafficByFinding(_ context.Context, _ []int64) (map[int64][]TrafficBinding, error) {
+	out := map[int64][]TrafficBinding{}
+	for _, b := range m.traffic {
+		out[b.FindingID] = append(out[b.FindingID], b)
+	}
+	return out, nil
 }
 
 func (m *leadMockStore) ListFindingEvidence(_ context.Context, _ int64) ([]EvidenceBinding, error) {
 	return m.evidence, nil
+}
+
+func (m *leadMockStore) ListFindingEvidenceByFinding(_ context.Context, findingIDs []int64) (map[int64][]EvidenceBinding, error) {
+	out := make(map[int64][]EvidenceBinding)
+	for _, id := range findingIDs {
+		for _, b := range m.evidence {
+			if b.FindingID == id {
+				out[id] = append(out[id], b)
+			}
+		}
+	}
+	return out, nil
 }
 
 // newLeadSetup returns a registry whose goal 1 is open and whose finding 2 is a

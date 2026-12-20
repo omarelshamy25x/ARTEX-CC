@@ -172,6 +172,84 @@ func TestScannerLeadCannotProveGoalUntilTrafficIsBound(t *testing.T) {
 	}
 }
 
+// TestReportListsScannerLeadApartUntilTrafficIsBound is issue #709 end to end:
+// generate_report does not count a nuclei match as confirmed until the
+// reproduced exchange is bound as proof, when prove_goal would take it too.
+func TestReportListsScannerLeadApartUntilTrafficIsBound(t *testing.T) {
+	t.Parallel()
+	s := testDB(t)
+	ctx := context.Background()
+	taskID, expID := testEngagement(t, s, "lead-report")
+
+	reg := tools.NewRegistry()
+	tools.RegisterIngestTools(reg, s, taskID, expID)
+	tools.RegisterReportTools(reg, s, taskID, expID)
+
+	if _, _, err := s.AddFinding(ctx, tools.FindingInput{
+		TaskID: taskID, ExplorationID: expID,
+		VulnClass: "idor", Name: "IDOR on /api/user", Severity: "high", Summary: "another user's record is readable",
+	}); err != nil {
+		t.Fatalf("AddFinding: %v", err)
+	}
+	ingest, _ := reg.Lookup("ingest_scanner_output")
+	line := `{"template-id":"cve-2021-44228","info":{"name":"Log4Shell","severity":"critical","description":"Remote code execution via Log4j"},"type":"http","host":"https://example.com","matched-at":"https://example.com/api"}`
+	r, err := ingest.Run(ctx, json.RawMessage(fmt.Sprintf(`{"scanner":"nuclei","output":%q}`, line)))
+	if err != nil || r.IsError {
+		t.Fatalf("ingest: %v %s", err, r.Content)
+	}
+	findings, err := s.ListNodes(ctx, expID, KindFinding, 10)
+	if err != nil {
+		t.Fatalf("ListNodes: %v", err)
+	}
+	var leadID int64
+	for _, n := range findings {
+		if n.Payload["status"] == FindingStatusLead {
+			id, _ := n.Payload["finding_id"].(float64)
+			leadID = int64(id)
+		}
+	}
+	if leadID == 0 {
+		t.Fatalf("no lead finding among %+v", findings)
+	}
+
+	report, _ := reg.Lookup("generate_report")
+	run := func() string {
+		t.Helper()
+		r, err := report.Run(ctx, json.RawMessage(`{}`))
+		if err != nil || r.IsError {
+			t.Fatalf("generate_report: %v %s", err, r.Content)
+		}
+		return r.Content
+	}
+
+	out := run()
+	confirmed, leads, ok := strings.Cut(out, "## Unreproduced scanner leads\n")
+	if !ok || !strings.Contains(out, "Confirmed findings: **1**") || !strings.Contains(out, "Unreproduced scanner leads: **1**") {
+		t.Fatalf("report before binding should count one confirmed finding and one lead:\n%s", out)
+	}
+	if strings.Contains(confirmed, "Log4Shell") || !strings.Contains(leads, "Log4Shell") {
+		t.Fatalf("Log4Shell should be listed only as a lead:\n%s", out)
+	}
+
+	if err := s.BindFindingTraffic(ctx, taskID, leadID, "snap-base", "baseline", "", 0); err != nil {
+		t.Fatalf("BindFindingTraffic: %v", err)
+	}
+	if out := run(); !strings.Contains(out, "Unreproduced scanner leads: **1**") {
+		t.Fatalf("a baseline binding should not back the lead:\n%s", out)
+	}
+
+	if err := s.BindFindingTraffic(ctx, taskID, leadID, "snap-proof", "proof", "reproduced through the proxy", 1); err != nil {
+		t.Fatalf("BindFindingTraffic: %v", err)
+	}
+	out = run()
+	if !strings.Contains(out, "Confirmed findings: **2**") || strings.Contains(out, "Unreproduced scanner leads") {
+		t.Fatalf("report after binding proof should count the lead as confirmed:\n%s", out)
+	}
+	if !strings.Contains(out, "Log4Shell\n\n_Scanner lead, backed by recorded traffic bound as proof or verification._") {
+		t.Errorf("backed lead should be marked as a scanner lead:\n%s", out)
+	}
+}
+
 // TestMigrationMarksScannerFindingsAsLeads: a database that predates the lead
 // status holds scanner imports as pending, and they can prove goals until the
 // migration moves them, on the row and on the node prove_goal reads.

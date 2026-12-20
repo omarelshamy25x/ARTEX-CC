@@ -312,15 +312,36 @@ func (s *Store) ListFindingTraffic(ctx context.Context, findingID int64) ([]tool
 	return out, rows.Err()
 }
 
+func (s *Store) ListFindingTrafficByFinding(ctx context.Context, findingIDs []int64) (map[int64][]tools.TrafficBinding, error) {
+	out := make(map[int64][]tools.TrafficBinding)
+	if len(findingIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.QueryContext(ctx, `
+		SELECT id, finding_id, snapshot_id, role, note, position
+		FROM finding_traffic_bindings
+		WHERE finding_id = ANY($1)
+		ORDER BY finding_id, position, id`, findingIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b tools.TrafficBinding
+		if err := rows.Scan(&b.ID, &b.FindingID, &b.SnapshotID, &b.Role, &b.Note, &b.Position); err != nil {
+			return nil, err
+		}
+		out[b.FindingID] = append(out[b.FindingID], b)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) FindingTrafficCount(ctx context.Context, findingID int64) (int, error) {
 	var count int
 	err := s.QueryRowContext(ctx, `SELECT COUNT(*) FROM finding_traffic_bindings WHERE finding_id = $1`, findingID).Scan(&count)
 	return count, err
 }
 
-// FindPotentialDuplicates returns the live findings of an exploration that may
-// describe the same issue as a new finding. It is advisory, so it errs on the
-// side of listing a candidate rather than missing one.
 // TaskFinding returns the finding taskID holds under the task-scoped id
 // findingID, or nil when there is none. The id is the one the finding tools
 // take; the node it returns is where the graph keeps the finding's payload.
@@ -380,6 +401,30 @@ func (s *Store) ListFindingEvidence(ctx context.Context, findingID int64) ([]too
 	return out, rows.Err()
 }
 
+func (s *Store) ListFindingEvidenceByFinding(ctx context.Context, findingIDs []int64) (map[int64][]tools.EvidenceBinding, error) {
+	out := make(map[int64][]tools.EvidenceBinding)
+	if len(findingIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.QueryContext(ctx, `
+		SELECT id, finding_id, evidence_id, role, position
+		FROM finding_evidence_bindings
+		WHERE finding_id = ANY($1)
+		ORDER BY finding_id, position, id`, findingIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b tools.EvidenceBinding
+		if err := rows.Scan(&b.ID, &b.FindingID, &b.EvidenceID, &b.Role, &b.Position); err != nil {
+			return nil, err
+		}
+		out[b.FindingID] = append(out[b.FindingID], b)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) FindingEvidenceCount(ctx context.Context, findingID int64) (int, error) {
 	var count int
 	err := s.QueryRowContext(ctx, `SELECT COUNT(*) FROM finding_evidence_bindings WHERE finding_id = $1`, findingID).Scan(&count)
@@ -405,6 +450,9 @@ func (s *Store) EvidenceBindingFinding(ctx context.Context, taskID int64, eviden
 	return findingID, nil
 }
 
+// FindPotentialDuplicates returns the live findings of an exploration that may
+// describe the same issue as a new finding. It is advisory, so it errs on the
+// side of listing a candidate rather than missing one.
 func (s *Store) FindPotentialDuplicates(ctx context.Context, explorationID int64, vulnclass, severity string, assetIDs []int64) ([]tools.Finding, error) {
 	rows, err := s.QueryContext(ctx, `
 		SELECT f.id, f.vulnclass, f.severity, f.summary, f.asset_ids,

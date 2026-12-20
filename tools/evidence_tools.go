@@ -38,6 +38,9 @@ type ExecConfig struct {
 	// Proxies are the addresses the recording proxy and the SOCKS5
 	// listener listen on, which the scope gate does not count as targets.
 	Proxies []string
+	// RefuseChat refuses commands from web UI chat conversations, whose
+	// identities start with chat/.
+	RefuseChat bool
 }
 
 // CommandGate returns why command may not run in taskID's engagement, or
@@ -358,6 +361,9 @@ func makeCaptureCommandOutput(es *evidence.Store, store Store, taskID int64, ec 
 			"description": str("what this command demonstrates"),
 		}, "command"),
 		Run: func(ctx context.Context, in json.RawMessage) (Result, error) {
+			if ec.RefuseChat && strings.HasPrefix(IdentityName(ctx), "chat/") {
+				return errResult("command execution is not available to web UI chat conversations in this setup: the server cannot run commands as a separate unprivileged user"), nil
+			}
 			var a struct {
 				FindingID   json.RawMessage `json:"finding_id"`
 				Command     string          `json:"command"`

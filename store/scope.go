@@ -469,7 +469,13 @@ func (s *Store) CheckScope(ctx context.Context, taskID int64, targets []string) 
 		parsed = parsed || hosts[i] != ""
 	}
 	var rules []scopeCheckRule
+	exists := true
 	if taskID > 0 && parsed {
+		if err := s.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE id = $1)`, taskID).Scan(&exists); err != nil {
+			return nil, err
+		}
+	}
+	if taskID > 0 && parsed && exists {
 		taskRules, err := s.loadTaskScopeRules(ctx, taskID)
 		if err != nil {
 			return nil, err
@@ -490,6 +496,10 @@ func (s *Store) CheckScope(ctx context.Context, taskID int64, targets []string) 
 	for i, host := range hosts {
 		if host == "" {
 			out[i] = tools.ScopeCheck{Reason: "could not parse target"}
+			continue
+		}
+		if !exists {
+			out[i] = tools.ScopeCheck{Reason: fmt.Sprintf("engagement %d does not exist", taskID)}
 			continue
 		}
 		if c, ok := matchScopeRules(host, rules, spans); ok {

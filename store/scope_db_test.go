@@ -209,6 +209,10 @@ func TestIsInScopeDomainMatch(t *testing.T) {
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
 
+	mock.ExpectQuery("SELECT EXISTS").
+		WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
 	mock.ExpectQuery("SELECT kind").
 		WithArgs(int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"kind", "domain", "net"}).
@@ -235,6 +239,10 @@ func TestIsInScopeIPMatch(t *testing.T) {
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
 
+	mock.ExpectQuery("SELECT EXISTS").
+		WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
 	mock.ExpectQuery("SELECT kind").
 		WithArgs(int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"kind", "domain", "net"}).
@@ -260,6 +268,10 @@ func TestIsInScopeNoMatch(t *testing.T) {
 	t.Parallel()
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
+
+	mock.ExpectQuery("SELECT EXISTS").
+		WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 	mock.ExpectQuery("SELECT kind").
 		WithArgs(int64(1)).
@@ -316,6 +328,10 @@ func TestIsInScopeCompanyWithoutHostScopeFailsClosed(t *testing.T) {
 	t.Parallel()
 	s, mock := newRegexpMockStore(t)
 	ctx := context.Background()
+
+	mock.ExpectQuery("SELECT EXISTS").
+		WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 	mock.ExpectQuery("FROM task_scope WHERE task_id").
 		WithArgs(int64(1)).
@@ -518,6 +534,9 @@ func TestIsInScopeIgnoresStoredTooBroadRules(t *testing.T) {
 	t.Parallel()
 	for _, target := range []string{"8.8.8.8", "anything.com"} {
 		s, mock := newRegexpMockStore(t)
+		mock.ExpectQuery("SELECT EXISTS").
+			WithArgs(int64(1)).
+			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 		mock.ExpectQuery("FROM task_scope WHERE task_id").
 			WithArgs(int64(1)).
 			WillReturnRows(sqlmock.NewRows([]string{"kind", "domain", "net"}).
@@ -543,6 +562,9 @@ func TestIsInScopeIgnoresStoredTooBroadRules(t *testing.T) {
 func TestCheckScopeLoadsRulesOnce(t *testing.T) {
 	t.Parallel()
 	s, mock := newRegexpMockStore(t)
+	mock.ExpectQuery("SELECT EXISTS").
+		WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery("FROM task_scope WHERE task_id").
 		WithArgs(int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{"kind", "domain", "net"}).

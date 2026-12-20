@@ -11,8 +11,21 @@ type ReportFinding struct {
 	Summary   string
 	Evidence  string
 	Endpoint  string
+	Status    string
+	// LeadBacked marks a lead that recorded traffic bound as proof or
+	// verification backs, the rule prove_goal applies. A lead without it is
+	// an unreproduced scanner match and is not reported as confirmed.
+	LeadBacked bool
 
 	SupersededByReopen int64
+}
+
+// FindingStatusLead is the status of a finding a scanner import created. It
+// matches tools.FindingStatusLead.
+const FindingStatusLead = "lead"
+
+func (f ReportFinding) unreproducedLead() bool {
+	return f.Status == FindingStatusLead && !f.LeadBacked
 }
 
 // TargetChange is a change made to a target during the engagement and

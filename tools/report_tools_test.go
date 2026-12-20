@@ -282,3 +282,87 @@ func TestGenerateReportListsTargetChanges(t *testing.T) {
 		}
 	}
 }
+
+type reportLeadMockStore struct {
+	reportMockStore
+	traffic    map[int64][]TrafficBinding
+	trafficErr error
+	queried    [][]int64
+}
+
+func (m *reportLeadMockStore) ListFindingTrafficByFinding(_ context.Context, ids []int64) (map[int64][]TrafficBinding, error) {
+	m.queried = append(m.queried, ids)
+	return m.traffic, m.trafficErr
+}
+
+// TestGenerateReportSeparatesLeads is issue #709: a scanner lead nobody
+// reproduced is not a confirmed finding, and one that proof or verification
+// traffic backs is, the same rule prove_goal applies.
+func TestGenerateReportSeparatesLeads(t *testing.T) {
+	t.Parallel()
+	m := &reportLeadMockStore{
+		reportMockStore: reportMockStore{
+			goal: "g",
+			findings: []ReportFinding{
+				{ID: 1, Name: "IDOR", Severity: "high", Summary: "any user", Status: "pending"},
+				{ID: 2, Name: "Log4Shell", Severity: "critical", Summary: "nuclei: Log4Shell", Status: FindingStatusLead},
+				{ID: 3, Name: "Exposed .git", Severity: "medium", Summary: "nuclei: git config", Status: FindingStatusLead},
+				{ID: 4, Name: "Old jQuery", Severity: "low", Summary: "nuclei: jquery", Status: FindingStatusLead},
+			},
+		},
+		traffic: map[int64][]TrafficBinding{
+			3: {{ID: 1, FindingID: 3, SnapshotID: "snap-git", Role: "Verification"}},
+			4: {{ID: 2, FindingID: 4, SnapshotID: "snap-js", Role: "supporting"}},
+		},
+	}
+	r, err := makeGenerateReport(m, 1, 1).Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil || r.IsError {
+		t.Fatalf("err=%v content=%s", err, r.Content)
+	}
+	for _, want := range []string{
+		"Confirmed findings: **2**",
+		"Unreproduced scanner leads: **2**",
+		"[MEDIUM] Exposed .git\n\n_Scanner lead, backed by recorded traffic bound as proof or verification._",
+	} {
+		if !strings.Contains(r.Content, want) {
+			t.Errorf("report missing %q:\n%s", want, r.Content)
+		}
+	}
+	_, leads, ok := strings.Cut(r.Content, "## Unreproduced scanner leads\n")
+	if !ok || !strings.Contains(leads, "Log4Shell") || !strings.Contains(leads, "Old jQuery") || strings.Contains(leads, "Exposed .git") {
+		t.Errorf("lead section should hold Log4Shell and Old jQuery only:\n%s", r.Content)
+	}
+	if len(m.queried) != 1 || fmt.Sprint(m.queried[0]) != "[2 3 4]" {
+		t.Errorf("traffic queries = %v, want one query for the leads [2 3 4]", m.queried)
+	}
+}
+
+func TestGenerateReportWithoutLeadsSkipsTrafficQuery(t *testing.T) {
+	t.Parallel()
+	m := &reportLeadMockStore{reportMockStore: reportMockStore{
+		goal:     "g",
+		findings: []ReportFinding{{ID: 1, Name: "IDOR", Severity: "high", Status: "pending"}},
+	}}
+	r, err := makeGenerateReport(m, 1, 1).Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil || r.IsError {
+		t.Fatalf("err=%v content=%s", err, r.Content)
+	}
+	if len(m.queried) != 0 {
+		t.Errorf("traffic queries = %v, want none without leads", m.queried)
+	}
+}
+
+func TestGenerateReportLeadTrafficError(t *testing.T) {
+	t.Parallel()
+	m := &reportLeadMockStore{
+		reportMockStore: reportMockStore{goal: "g", findings: []ReportFinding{{ID: 2, Name: "Log4Shell", Status: FindingStatusLead}}},
+		trafficErr:      fmt.Errorf("bindings broken"),
+	}
+	r, err := makeGenerateReport(m, 1, 1).Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !r.IsError || !strings.Contains(r.Content, "bindings broken") {
+		t.Errorf("result = %q, want the store error", r.Content)
+	}
+}

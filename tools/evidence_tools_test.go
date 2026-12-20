@@ -504,6 +504,37 @@ func TestCaptureCommandOutputWithoutFinding(t *testing.T) {
 	}
 }
 
+func TestCaptureCommandOutputRefusesChat(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		refuse   bool
+		identity string
+		refused  bool
+	}{
+		{true, "chat/9f1c2d3e-0000-4000-8000-000000000000", true},
+		{true, "alice", false},
+		{true, "", false},
+		{false, "chat/9f1c2d3e-0000-4000-8000-000000000000", false},
+	} {
+		ms := newCaptureMockStore(nil)
+		reg := NewRegistry()
+		RegisterEvidenceTools(reg, newEvidenceStore(t), ms, 1, 1, ExecConfig{RefuseChat: tc.refuse}, nil)
+		tool, _ := reg.Lookup("capture_command_output")
+		ctx := context.Background()
+		if tc.identity != "" {
+			ctx = WithIdentity(ctx, tc.identity)
+		}
+		r, err := tool.Run(ctx, json.RawMessage(`{"command": "echo hello"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		refused := r.IsError && strings.Contains(r.Content, "command execution is not available")
+		if refused != tc.refused || refused == (len(ms.captures()) == 1) {
+			t.Errorf("RefuseChat %v, identity %q: refused = %v, captures %d, content %s", tc.refuse, tc.identity, refused, len(ms.captures()), r.Content)
+		}
+	}
+}
+
 func TestCaptureCommandOutputMissingCommand(t *testing.T) {
 	t.Parallel()
 	es := newEvidenceStore(t)

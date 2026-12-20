@@ -705,7 +705,7 @@ func makeProveGoal(store Store, explorationID int64) Tool {
 			}
 
 			if lead, findingID := findingLead(evidenceNode); lead {
-				ok, why, err := leadFindingBacked(ctx, store, evidenceNode, findingID)
+				ok, why, err := leadFindingBacked(ctx, store, findingID)
 				if err != nil {
 					return errResult("prove_goal failed: " + err.Error()), nil
 				}

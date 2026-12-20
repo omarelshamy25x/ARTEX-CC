@@ -58,6 +58,18 @@ func (m *bindingMockStore) ListFindingEvidence(_ context.Context, findingID int6
 	return append([]EvidenceBinding(nil), m.bindings[findingID]...), nil
 }
 
+func (m *bindingMockStore) ListFindingEvidenceByFinding(_ context.Context, findingIDs []int64) (map[int64][]EvidenceBinding, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[int64][]EvidenceBinding)
+	for _, id := range findingIDs {
+		if list := m.bindings[id]; len(list) > 0 {
+			out[id] = append([]EvidenceBinding(nil), list...)
+		}
+	}
+	return out, nil
+}
+
 func (m *bindingMockStore) FindingEvidenceCount(_ context.Context, findingID int64) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

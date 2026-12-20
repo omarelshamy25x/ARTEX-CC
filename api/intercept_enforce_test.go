@@ -147,6 +147,12 @@ func TestUsageGateCoversStateChangingArtexTools(t *testing.T) {
 		}
 	}
 
+	for _, tool := range []string{"Bash", "PowerShell", "Monitor", captureTool} {
+		if d := h.call(t, id, tool); d.Decision != "deny" || d.Reason == gateBeforeUsage {
+			t.Errorf("withheld %s before the first reading = %+v, want its own refusal", tool, d)
+		}
+	}
+
 	rc := h.rc(id)
 	rc.toolResulted.Store(true)
 	rc.readUsage.Store(true)
@@ -176,6 +182,7 @@ func TestRunnerHookGatesCaptureCommandOutput(t *testing.T) {
 	}
 	store := &mockStore{inScope: []string{"in.scope"}}
 	h := newHookHarness(t, WithApprovalTimeout(200*time.Millisecond))
+	h.r.shell.Capture = true
 	h.a.store = store
 	if _, err := h.a.loadRules(); err != nil {
 		t.Fatal(err)
@@ -233,6 +240,7 @@ func TestCaptureGate(t *testing.T) {
 func TestRunnerHookCommandKey(t *testing.T) {
 	t.Chdir(t.TempDir())
 	h := newHookHarness(t)
+	h.r.shell = ShellConfig{Enabled: true, Capture: true}
 	h.a.store = &mockStore{inScope: []string{"in.scope"}}
 	conv, err := h.a.chat.Create(CreateConversationRequest{})
 	if err != nil {

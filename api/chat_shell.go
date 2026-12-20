@@ -48,9 +48,14 @@ const DefaultExecID = 10001
 // below nobody (65534).
 const execIDRange = 50000
 
-// ShellConfig is how the runner gives conversations a Bash tool.
+// ShellConfig is how the runner gives conversations a Bash tool and
+// capture_command_output.
 type ShellConfig struct {
 	Enabled bool
+	// Capture offers conversations capture_command_output, which runs
+	// commands as the server's own user unless the server runs as root on
+	// Linux, where it drops to the base executor uid.
+	Capture bool
 	// Drop runs every Bash command, and the scope hook, as a uid and gid of
 	// the conversation's own, taken from the range starting at UID and GID,
 	// instead of the server's user, so a command cannot read the data
@@ -72,7 +77,9 @@ type ShellConfig struct {
 // auto, the default, turns the shell on only where the server runs as root
 // on Linux, since only there can each command drop to the executor
 // identity. on turns it on anyway, without the drop when not root, and
-// returns a warning saying so.
+// returns a warning saying so. off turns the shell off. Without the drop,
+// only on offers capture_command_output too, since its commands would run
+// as the server's user.
 func ResolveShell(getenv func(string) string, euid int) (ShellConfig, string, error) {
 	cfg := ShellConfig{UID: DefaultExecID, GID: DefaultExecID}
 	for _, v := range []struct {
@@ -99,13 +106,14 @@ func ResolveShell(getenv func(string) string, euid int) (ShellConfig, string, er
 	canDrop := runtime.GOOS == "linux" && euid == 0
 	switch mode := strings.ToLower(strings.TrimSpace(getenv("ARTEX_CHAT_SHELL"))); mode {
 	case "", ShellAuto:
-		cfg.Enabled, cfg.Drop = canDrop, canDrop
+		cfg.Enabled, cfg.Drop, cfg.Capture = canDrop, canDrop, canDrop
 	case ShellOn:
-		cfg.Enabled, cfg.Drop = true, canDrop
+		cfg.Enabled, cfg.Drop, cfg.Capture = true, canDrop, true
 		if !canDrop {
-			return cfg, "ARTEX_CHAT_SHELL=on without root on Linux: chat agents' Bash commands run as the server's own user and can read the data directory, including every conversation's identity token", nil
+			return cfg, "ARTEX_CHAT_SHELL=on without root on Linux: chat agents' Bash and capture_command_output commands run as the server's own user and can read the data directory, including every conversation's identity token", nil
 		}
 	case ShellOff:
+		cfg.Capture = canDrop
 	default:
 		return ShellConfig{}, "", fmt.Errorf("ARTEX_CHAT_SHELL=%q must be auto, on or off", mode)
 	}
@@ -120,12 +128,12 @@ const (
 	maxScopeTargets = 64
 )
 
-// SetShell turns on the Bash tool for the runner's conversations. Each
-// conversation gets its own wrapper for Claude Code to run every Bash
-// command and hook through when it starts.
+// SetShell sets whether the runner's conversations get the Bash tool and
+// capture_command_output. With Bash, each conversation gets its own wrapper
+// for Claude Code to run every Bash command and hook through when it starts.
 func (r *Runner) SetShell(cfg ShellConfig) error {
 	if !cfg.Enabled {
-		r.shell = ShellConfig{}
+		r.shell = ShellConfig{Capture: cfg.Capture}
 		return nil
 	}
 	if r.hookURL == "" {
@@ -147,6 +155,11 @@ func (r *Runner) SetShell(cfg ShellConfig) error {
 	}
 	r.shell = cfg
 	return nil
+}
+
+// Shell is the configuration SetShell last set.
+func (r *Runner) Shell() ShellConfig {
+	return r.shell
 }
 
 // writeShellScript writes the wrapper conversation id's claude runs every
@@ -335,6 +348,26 @@ func (r *Runner) shellArgs() []string {
 	}
 	return []string{"Bash"}
 }
+
+// disallowedTools is what Start turns off, comma-separated: Monitor and
+// PowerShell, which run commands outside the scope gate and the privilege
+// drop, Bash without the chat shell, since Claude Code runs commands it
+// reads as read-only without permission, and capture_command_output unless
+// the conversations may run commands.
+func (r *Runner) disallowedTools() string {
+	tools := []string{"Monitor", "PowerShell"}
+	if !r.shell.Enabled {
+		tools = append(tools, "Bash")
+	}
+	if !r.shell.Capture {
+		tools = append(tools, captureTool)
+	}
+	return strings.Join(tools, ",")
+}
+
+// noCommandsNote tells a conversation without Bash or capture_command_output
+// why, so it does not look for another way to run commands.
+const noCommandsNote = "Command execution is not available in this setup: this ARTEX server cannot run commands as a separate unprivileged user, so it offers neither Bash nor capture_command_output. Do not try to run shell commands or look for another way to; use the other ARTEX tools, and if the work needs a command run, tell the operator."
 
 func (r *Runner) shellEnv(id string) []string {
 	if !r.shell.Enabled {

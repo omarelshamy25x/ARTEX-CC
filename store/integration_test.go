@@ -1062,6 +1062,72 @@ func TestMergeFindings(t *testing.T) {
 	}
 }
 
+// TestListFindingTrafficByFinding: one query returns each finding's bindings
+// in position order, and a finding with none has no key.
+func TestListFindingTrafficByFinding(t *testing.T) {
+	t.Parallel()
+	s := testDB(t)
+	ctx := context.Background()
+	taskID, expID := testEngagement(t, s, "finding-traffic-batch")
+
+	var ids []int64
+	for _, name := range []string{"a", "b", "c"} {
+		id, _, err := s.AddFinding(ctx, tools.FindingInput{
+			TaskID: taskID, ExplorationID: expID,
+			VulnClass: "xss", Name: "batch " + name, Severity: SeverityHigh, Summary: name,
+		})
+		if err != nil {
+			t.Fatalf("AddFinding %s: %v", name, err)
+		}
+		ids = append(ids, id)
+	}
+	for _, b := range []struct {
+		finding  int64
+		snapshot string
+		role     string
+		position int
+	}{
+		{ids[0], "snap-a2", "proof", 1},
+		{ids[0], "snap-a1", "baseline", 0},
+		{ids[1], "snap-b1", "supporting", 0},
+	} {
+		if err := s.BindFindingTraffic(ctx, taskID, b.finding, b.snapshot, b.role, "", b.position); err != nil {
+			t.Fatalf("BindFindingTraffic %s: %v", b.snapshot, err)
+		}
+	}
+
+	got, err := s.ListFindingTrafficByFinding(ctx, ids)
+	if err != nil {
+		t.Fatalf("ListFindingTrafficByFinding: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got bindings for %d findings, want 2: %+v", len(got), got)
+	}
+	a := got[ids[0]]
+	if len(a) != 2 || a[0].SnapshotID != "snap-a1" || a[1].SnapshotID != "snap-a2" || a[1].Role != "proof" {
+		t.Errorf("finding a bindings = %+v, want snap-a1 then snap-a2 (proof)", a)
+	}
+	if b := got[ids[1]]; len(b) != 1 || b[0].SnapshotID != "snap-b1" || b[0].FindingID != ids[1] {
+		t.Errorf("finding b bindings = %+v, want snap-b1", b)
+	}
+	if _, ok := got[ids[2]]; ok {
+		t.Errorf("finding c has bindings %+v, want none", got[ids[2]])
+	}
+
+	only, err := s.ListFindingTrafficByFinding(ctx, ids[1:2])
+	if err != nil {
+		t.Fatalf("ListFindingTrafficByFinding: %v", err)
+	}
+	if len(only) != 1 || len(only[ids[1]]) != 1 {
+		t.Errorf("bindings for finding b alone = %+v, want only its own", only)
+	}
+
+	empty, err := s.ListFindingTrafficByFinding(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Errorf("no ids = %+v, %v, want an empty map", empty, err)
+	}
+}
+
 func TestFindingTrafficBindings(t *testing.T) {
 	t.Parallel()
 	s := testDB(t)

@@ -298,6 +298,10 @@ func (m *mockStore) ListFindingEvidence(_ context.Context, _ int64) ([]EvidenceB
 	return nil, nil
 }
 
+func (m *mockStore) ListFindingEvidenceByFinding(_ context.Context, _ []int64) (map[int64][]EvidenceBinding, error) {
+	return nil, nil
+}
+
 func (m *mockStore) FindingEvidenceCount(_ context.Context, _ int64) (int, error) {
 	return 0, nil
 }
@@ -306,6 +310,9 @@ func (m *mockStore) EvidenceBindingFinding(_ context.Context, _ int64, _ string)
 	return 0, nil
 }
 
+func (m *mockStore) ListFindingTrafficByFinding(_ context.Context, _ []int64) (map[int64][]TrafficBinding, error) {
+	return nil, nil
+}
 func (m *mockStore) BoundSnapshotIDs(_ context.Context) ([]string, error) {
 	return nil, nil
 }
