@@ -24,12 +24,12 @@ const NODE_WIDTH = 200
 const NODE_HEIGHT = 52
 
 const KIND_COLORS: Record<string, { border: string; bg: string; text: string; hex: string }> = {
-  root_domain: { border: 'border-l-emerald-500', bg: 'bg-emerald-500/10', text: 'text-emerald-400', hex: '#10b981' },
-  subdomain: { border: 'border-l-teal-500', bg: 'bg-teal-500/10', text: 'text-teal-400', hex: '#14b8a6' },
-  ip: { border: 'border-l-blue-500', bg: 'bg-blue-500/10', text: 'text-blue-400', hex: '#3b82f6' },
-  service: { border: 'border-l-violet-500', bg: 'bg-violet-500/10', text: 'text-violet-400', hex: '#8b5cf6' },
-  endpoint: { border: 'border-l-amber-500', bg: 'bg-amber-500/10', text: 'text-amber-400', hex: '#f59e0b' },
-  app: { border: 'border-l-rose-500', bg: 'bg-rose-500/10', text: 'text-rose-400', hex: '#f43f5e' },
+  root_domain: { border: 'border-l-emerald-500', bg: 'bg-emerald-500/10', text: 'text-emerald-700 dark:text-emerald-400', hex: '#10b981' },
+  subdomain: { border: 'border-l-teal-500', bg: 'bg-teal-500/10', text: 'text-teal-700 dark:text-teal-400', hex: '#14b8a6' },
+  ip: { border: 'border-l-blue-500', bg: 'bg-blue-500/10', text: 'text-blue-700 dark:text-blue-400', hex: '#3b82f6' },
+  service: { border: 'border-l-violet-500', bg: 'bg-violet-500/10', text: 'text-violet-700 dark:text-violet-400', hex: '#8b5cf6' },
+  endpoint: { border: 'border-l-amber-500', bg: 'bg-amber-500/10', text: 'text-amber-700 dark:text-amber-400', hex: '#f59e0b' },
+  app: { border: 'border-l-rose-500', bg: 'bg-rose-500/10', text: 'text-rose-700 dark:text-rose-400', hex: '#f43f5e' },
 }
 
 const DEFAULT_COLOR = { border: 'border-l-slate-500', bg: 'bg-slate-500/10', text: 'text-muted-foreground', hex: '#64748b' }
@@ -109,7 +109,7 @@ function AssetNode({ data }: NodeProps & { data: { asset: Asset } }) {
       <div className="font-mono truncate max-w-[160px] text-foreground">
         {asset.label}
       </div>
-      <div className={`text-[10px] mt-0.5 ${colors.text}`}>{asset.type}</div>
+      <div className={`text-xs mt-0.5 ${colors.text}`}>{asset.type}</div>
       <Handle type="source" position={Position.Right} className="!bg-slate-400 !w-1.5 !h-1.5" />
     </div>
   )

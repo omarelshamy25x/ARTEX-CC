@@ -335,10 +335,10 @@ export default function Workspace() {
                         <span className="font-mono">{entry.name}</span>
                       </button>
                     </TableCell>
-                    <TableCell className="py-1 text-right text-xs tabular-nums text-muted-foreground">
+                    <TableCell className="py-1 text-right tabular-nums text-muted-foreground">
                       {isDir ? '' : formatSize(entry.size)}
                     </TableCell>
-                    <TableCell className="py-1 text-xs tabular-nums text-muted-foreground">
+                    <TableCell className="py-1 tabular-nums text-muted-foreground">
                       {new Date(entry.modified).toLocaleString()}
                     </TableCell>
                     <TableCell className="py-1 text-right">

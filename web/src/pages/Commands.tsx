@@ -55,7 +55,7 @@ function CommandRow({ entry }: { entry: CommandEntry }) {
         </TableCell>
         <TableCell className="font-mono text-sky-600 dark:text-sky-400 whitespace-nowrap">{shortTool(entry.tool_name)}</TableCell>
         <TableCell className="max-w-0 w-full">
-          <div className="truncate font-mono text-muted-foreground">{arg}</div>
+          <div className="truncate font-mono text-muted-foreground" title={arg}>{arg}</div>
         </TableCell>
         <TableCell className="whitespace-nowrap">
           <Link

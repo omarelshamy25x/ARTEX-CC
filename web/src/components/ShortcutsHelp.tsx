@@ -62,7 +62,7 @@ export function ShortcutsHelp({ open, onClose }: { open: boolean; onClose: () =>
         <h2 className="mb-4 text-sm font-semibold text-foreground">Keyboard Shortcuts</h2>
         {SHORTCUTS.map(group => (
           <div key={group.section} className="mb-4">
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <h3 className="mb-2 text-xs font-semibold text-muted-foreground">
               {group.section}
             </h3>
             <div className="flex flex-col gap-1.5">

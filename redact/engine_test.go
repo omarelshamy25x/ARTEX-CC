@@ -162,6 +162,14 @@ func TestBuiltinsFirstAndReplacedInPlace(t *testing.T) {
 	if _, err := compile(testBuiltins, []Rule{{ID: "builtin.artex.test", Enabled: &off}}, Options{}); err == nil || !strings.Contains(err.Error(), "cannot be replaced or disabled") {
 		t.Errorf("disabling builtin.artex: err = %v", err)
 	}
+
+	e, err = compile(testBuiltins, []Rule{user}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.Text("pw=abc"); got != "pw=[REDACTED:builtin]" {
+		t.Errorf("an earlier compile changed the builtins: %q", got)
+	}
 }
 
 func TestAllowPartialOverlapOnKeyedField(t *testing.T) {

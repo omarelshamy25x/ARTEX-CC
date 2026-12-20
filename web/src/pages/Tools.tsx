@@ -103,7 +103,7 @@ function Catalog() {
                         <TableCell />
                         <TableCell colSpan={4} className="whitespace-normal">
                           <p className="mb-2 text-muted-foreground">{t.description}</p>
-                          <pre className="max-h-96 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-[11px] leading-relaxed">
+                          <pre className="max-h-96 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs leading-relaxed">
                             {JSON.stringify(t.schema ?? {}, null, 2)}
                           </pre>
                         </TableCell>

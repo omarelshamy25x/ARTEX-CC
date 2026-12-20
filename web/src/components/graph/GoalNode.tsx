@@ -15,8 +15,8 @@ export const GoalNode = memo(function GoalNode({ data }: NodeProps & { data: Gra
       <div className="p-2.5">
         <div className="flex items-center gap-1.5 mb-1">
           <Target size={14} className="text-emerald-500 shrink-0" />
-          <span className="text-[10px] text-muted-foreground">#{data.id}</span>
-          <div className="ml-auto"><StatusBadge domain="goal" value={data.state} className="px-1.5 text-[10px]" /></div>
+          <span className="text-xs text-muted-foreground">#{data.id}</span>
+          <div className="ml-auto"><StatusBadge domain="goal" value={data.state} className="px-1.5 text-xs" /></div>
         </div>
         <p className="text-xs text-foreground leading-snug line-clamp-3">{text}</p>
       </div>

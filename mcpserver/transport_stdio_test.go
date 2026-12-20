@@ -1,13 +1,14 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
-	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,17 +19,17 @@ import (
 func TestStdioOverloadReleasesClaims(t *testing.T) {
 	t.Parallel()
 
-	gate := make(chan struct{})
+	started, stopped := make(chan struct{}), make(chan struct{})
+	var startOnce, stopOnce sync.Once
 	reg := tools.NewRegistry()
 	reg.Register(tools.Tool{
 		Name:        "block",
-		Description: "blocks until gate is closed",
+		Description: "blocks until the session ends",
 		Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
 		Run: func(ctx context.Context, _ json.RawMessage) (tools.Result, error) {
-			select {
-			case <-gate:
-			case <-ctx.Done():
-			}
+			startOnce.Do(func() { close(started) })
+			<-ctx.Done()
+			stopOnce.Do(func() { close(stopped) })
 			return tools.Result{Content: "ok"}, nil
 		},
 	})
@@ -40,17 +41,27 @@ func TestStdioOverloadReleasesClaims(t *testing.T) {
 		server.WithQueueSize(1),
 	}
 
-	// Build the input: initialize, then enough tool calls to fill the
-	// single-slot queue and single rejection slot, then one more to
-	// trigger ErrStdioServerOverloaded.
-	var buf strings.Builder
-	buf.WriteString(stdioInitialize)
-	for i := 2; i <= 10; i++ {
-		fmt.Fprintf(&buf, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"block","arguments":{}}}`+"\n", i)
-	}
-
+	// The rejection slot is freed once its queue-full response is written,
+	// so hold those writes until the session ends: otherwise a fast write
+	// frees the slot before the next call is read and the input reaches EOF
+	// instead of overloading.
+	in, w := io.Pipe()
+	t.Cleanup(func() { in.Close() })
 	done := make(chan error, 1)
-	go func() { done <- srv.serveStdio(context.Background(), strings.NewReader(buf.String()), io.Discard) }()
+	go func() { done <- srv.serveStdio(context.Background(), in, holdQueueFull{stopped}) }()
+
+	call := func(id int) string {
+		return fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"block","arguments":{}}}`+"\n", id)
+	}
+	go func() { _, _ = io.WriteString(w, stdioInitialize+call(2)) }()
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first call did not start")
+	}
+	// With the worker busy, call 3 fills the queue, call 4 takes the
+	// rejection slot and call 5 finds both full.
+	go func() { _, _ = io.WriteString(w, call(3)+call(4)+call(5)) }()
 
 	select {
 	case err := <-done:
@@ -61,9 +72,16 @@ func TestStdioOverloadReleasesClaims(t *testing.T) {
 		t.Fatal("serveStdio did not return")
 	}
 
-	close(gate)
-
 	if got := st.holders(); !slices.Equal(got, []string{stdioSessionID}) {
 		t.Errorf("released %v, want the stdio session", got)
 	}
+}
+
+type holdQueueFull struct{ release <-chan struct{} }
+
+func (h holdQueueFull) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("Tool call queue is full")) {
+		<-h.release
+	}
+	return len(p), nil
 }

@@ -16,8 +16,8 @@ export const IntentNode = memo(function IntentNode({ data }: NodeProps & { data:
       <div className="p-2.5">
         <div className="flex items-center gap-1.5 mb-1">
           <Zap size={14} className="text-blue-500 shrink-0" />
-          <span className="text-[10px] text-muted-foreground">#{data.id}</span>
-          <div className="ml-auto"><StatusBadge domain="intent" value={data.state} className={`px-1.5 text-[10px] ${isRunning ? 'animate-pulse' : ''}`} /></div>
+          <span className="text-xs text-muted-foreground">#{data.id}</span>
+          <div className="ml-auto"><StatusBadge domain="intent" value={data.state} className={`px-1.5 text-xs ${isRunning ? 'animate-pulse' : ''}`} /></div>
         </div>
         <p className="text-xs text-foreground leading-snug line-clamp-3">{text}</p>
       </div>

@@ -103,7 +103,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
             >
               <CollapsibleTrigger
                 className={cn(
-                  'items-center justify-between w-full px-3 py-1 text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground',
+                  'items-center justify-between w-full px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground',
                   mobileOpen ? 'flex' : (collapsed ? 'hidden' : 'hidden md:flex'),
                 )}
               >
@@ -154,7 +154,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
                       {badge && (
                         <span
                           className={cn(
-                            'ml-auto items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                            'ml-auto items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none',
                             mobileOpen ? 'inline-flex' : (collapsed ? 'hidden' : 'hidden md:inline-flex'),
                             badge.urgent
                               ? 'bg-destructive/15 text-destructive'
@@ -189,7 +189,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         </div>
         {sseStatus.lastEvent && (
           <div className={cn('px-3 py-0.5', showBlock)}>
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Updated {formatRelativeTime(sseStatus.lastEvent)}
             </span>
           </div>

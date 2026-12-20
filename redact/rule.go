@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -199,6 +200,7 @@ func Compile(user []Rule, opts Options) (*Engine, error) {
 }
 
 func compile(rules, user []Rule, opts Options) (*Engine, error) {
+	rules = slices.Clone(rules)
 	pos := make(map[string]int, len(rules))
 	for i, r := range rules {
 		pos[r.ID] = i

@@ -2713,6 +2713,14 @@ func TestRunnerHookApprovals(t *testing.T) {
 }
 
 func TestRunnerHookBoundsScopeChecks(t *testing.T) {
+	if raceEnabled {
+		// The race detector slows the larger checks past the deadline.
+		// They assert the bounds the gate reports, not the deadline, which
+		// TestShellGateCheckIsBounded covers.
+		saved := gateTimeout
+		t.Cleanup(func() { gateTimeout = saved })
+		gateTimeout = 10 * saved
+	}
 	dataDir := t.TempDir()
 	r := NewRunner("claude", "/tmp/mcp.json", dataDir, 1)
 	r.shell = ShellConfig{Enabled: true, Capture: true}
@@ -2739,10 +2747,13 @@ func TestRunnerHookBoundsScopeChecks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "big.sh"), []byte("nmap"+ips(20000)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(ws, "small.sh"), []byte("nmap db.corp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	links := make([]string, maxGateReads+1)
 	for i := range links {
 		links[i] = fmt.Sprintf("l%d", i)
-		if err := os.Symlink("big.sh", filepath.Join(ws, links[i])); err != nil {
+		if err := os.Symlink("small.sh", filepath.Join(ws, links[i])); err != nil {
 			t.Fatal(err)
 		}
 	}

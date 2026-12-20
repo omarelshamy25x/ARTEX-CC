@@ -15,9 +15,9 @@ export const FactNode = memo(function FactNode({ data }: NodeProps & { data: Gra
       <div className="p-2.5">
         <div className="flex items-center gap-1.5 mb-1">
           <FileText size={14} className="text-amber-500 shrink-0" />
-          <span className="text-[10px] text-muted-foreground">#{data.id}</span>
+          <span className="text-xs text-muted-foreground">#{data.id}</span>
           {data.origin && (
-            <span className="ml-auto px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 truncate max-w-[80px]">
+            <span className="ml-auto px-1.5 py-0.5 text-xs font-medium rounded bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 truncate max-w-[80px]">
               {data.origin}
             </span>
           )}

@@ -26,13 +26,13 @@ export const FindingNode = memo(function FindingNode({ data }: NodeProps & { dat
       <div className="p-2.5">
         <div className="flex items-center gap-1.5 mb-1">
           <ShieldAlert size={14} className="text-rose-500 shrink-0" />
-          <span className="text-[10px] text-muted-foreground">#{data.id}</span>
-          <span className={`ml-auto px-1.5 py-0.5 text-[10px] font-medium rounded ${colorClass}`}>
+          <span className="text-xs text-muted-foreground">#{data.id}</span>
+          <span className={`ml-auto px-1.5 py-0.5 text-xs font-medium rounded ${colorClass}`}>
             {severity}
           </span>
         </div>
         <p className="text-xs font-medium text-foreground truncate mb-0.5">{name}</p>
-        <p className="text-[11px] text-muted-foreground leading-snug line-clamp-2">{summary}</p>
+        <p className="text-xs text-muted-foreground leading-snug line-clamp-2">{summary}</p>
       </div>
       <Handle type="source" position={Position.Right} className="!bg-rose-500 !w-2 !h-2" />
     </div>

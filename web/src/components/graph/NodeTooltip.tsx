@@ -10,7 +10,7 @@ export function NodeTooltip({ lines, className }: { lines: string[]; className?:
       className,
     )}>
       {lines.map((line, i) => (
-        <p key={i} className="text-[11px] text-slate-100 leading-relaxed truncate">{line}</p>
+        <p key={i} className="text-xs text-slate-100 leading-relaxed truncate">{line}</p>
       ))}
       <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-x-[5px] border-x-transparent border-t-[5px] border-t-slate-900 dark:border-t-slate-700" />
     </div>

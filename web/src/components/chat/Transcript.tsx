@@ -188,9 +188,9 @@ export function Transcript({ events, status }: { events: ChatEvent[]; status?: C
     return (
       <div key={e.seq} className={group ? 'space-y-1' : undefined}>
         {e.parent_tool_use_id && !subagentRows.has(e.parent_tool_use_id) && (
-          <div className="mb-0.5 flex items-center gap-1 text-[10px] uppercase tracking-wide text-violet-600 dark:text-violet-400">
+          <div className="mb-0.5 flex items-center gap-1 text-xs text-violet-600 dark:text-violet-400">
             <Bot className="size-3" />
-            subagent
+            Subagent
           </div>
         )}
         {row}

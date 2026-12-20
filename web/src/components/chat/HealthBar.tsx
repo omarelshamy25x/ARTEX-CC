@@ -34,7 +34,7 @@ function UsageMeter({ rateLimit, now }: { rateLimit: ChatRateLimit; now: Date })
       {windows.map(([name, w]) => (
         <span
           key={name}
-          className="flex items-center gap-1 text-[10px] text-muted-foreground"
+          className="flex items-center gap-1 text-xs text-muted-foreground"
           title={w.resets_at ? `Resets ${resetTime(w.resets_at, now)}` : undefined}
         >
           <span>{WINDOW_LABELS[name]}</span>
@@ -119,7 +119,7 @@ export function HealthBar({
         <Badge
           key={s.label}
           variant={s.variant}
-          className={cn('px-1.5 py-0 text-[10px] whitespace-nowrap', s.minor && 'hidden sm:inline-flex')}
+          className={cn('px-1.5 py-0 text-xs whitespace-nowrap', s.minor && 'hidden sm:inline-flex')}
           title={s.title}
         >
           {s.label}

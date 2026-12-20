@@ -93,7 +93,7 @@ export default function Search() {
             ))}
           </div>
         ) : error ? (
-          <div className="text-sm text-rose-400">Search failed: {(error as Error).message}</div>
+          <div className="text-sm text-rose-700 dark:text-rose-400">Search failed: {(error as Error).message}</div>
         ) : results && results.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 gap-3 text-muted-foreground">
             <SearchIcon className="h-12 w-12 text-slate-300 dark:text-slate-700" />

@@ -35,7 +35,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
   const nodes = useMemo(() => highlight(code), [code])
   return (
     <div className="overflow-hidden rounded-lg bg-muted">
-      {language && <div className="border-b border-border px-3 py-1 font-mono text-[10px] text-muted-foreground uppercase">{language}</div>}
+      {language && <div className="border-b border-border px-3 py-1 font-mono text-xs text-muted-foreground uppercase">{language}</div>}
       <pre className="overflow-x-auto p-3 font-mono text-xs">
         <code>{nodes}</code>
       </pre>

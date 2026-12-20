@@ -25,12 +25,12 @@ const ASSET_TYPES = [
 ] as const
 
 const TYPE_COLORS: Record<string, string> = {
-  root_domain: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25',
-  subdomain: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/25',
-  ip: 'bg-violet-500/15 text-violet-400 border-violet-500/25',
-  service: 'bg-blue-500/15 text-blue-400 border-blue-500/25',
-  endpoint: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
-  app: 'bg-rose-500/15 text-rose-400 border-rose-500/25',
+  root_domain: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
+  subdomain: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border-cyan-500/25',
+  ip: 'bg-violet-500/15 text-violet-700 dark:text-violet-400 border-violet-500/25',
+  service: 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/25',
+  endpoint: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/25',
+  app: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/25',
   company: 'bg-slate-500/15 text-muted-foreground border-slate-500/25',
 }
 
@@ -92,10 +92,10 @@ function AssetTypeBar({ assets }: { assets: Asset[] }) {
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
-  critical: 'bg-rose-500/15 text-rose-400 border-rose-500/25',
-  high: 'bg-orange-500/15 text-orange-400 border-orange-500/25',
-  medium: 'bg-amber-500/15 text-amber-400 border-amber-500/25',
-  low: 'bg-sky-500/15 text-sky-400 border-sky-500/25',
+  critical: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/25',
+  high: 'bg-orange-500/15 text-orange-700 dark:text-orange-400 border-orange-500/25',
+  medium: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/25',
+  low: 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/25',
   info: 'bg-slate-500/15 text-muted-foreground border-slate-500/25',
 }
 
@@ -125,11 +125,11 @@ function TypeBadge({ type }: { type: string }) {
 
 function MethodBadge({ method }: { method: string }) {
   const colors: Record<string, string> = {
-    GET: 'bg-emerald-500/15 text-emerald-400',
-    POST: 'bg-blue-500/15 text-blue-400',
-    PUT: 'bg-amber-500/15 text-amber-400',
-    DELETE: 'bg-rose-500/15 text-rose-400',
-    PATCH: 'bg-violet-500/15 text-violet-400',
+    GET: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+    POST: 'bg-blue-500/15 text-blue-700 dark:text-blue-400',
+    PUT: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+    DELETE: 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
+    PATCH: 'bg-violet-500/15 text-violet-700 dark:text-violet-400',
     OPTIONS: 'bg-slate-500/15 text-muted-foreground',
     HEAD: 'bg-slate-500/15 text-muted-foreground',
   }
@@ -156,9 +156,9 @@ function dataStr(val: unknown): string {
 function AllColumns({ asset }: { asset: Asset }) {
   return (
     <>
-      <td className="px-3 py-2 text-xs"><TypeBadge type={asset.type} /></td>
-      <td className="px-3 py-2 text-xs text-foreground truncate max-w-sm">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground font-mono text-xs tabular-nums">{asset.id}</td>
+      <td className="px-3 py-2"><TypeBadge type={asset.type} /></td>
+      <td className="px-3 py-2 text-foreground truncate max-w-sm" title={asset.label}>{asset.label}</td>
+      <td className="px-3 py-2 text-muted-foreground font-mono tabular-nums">{asset.id}</td>
     </>
   )
 }
@@ -166,9 +166,9 @@ function AllColumns({ asset }: { asset: Asset }) {
 function DomainColumns({ asset }: { asset: Asset }) {
   return (
     <>
-      <td className="px-3 py-2 text-xs text-foreground">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs">{dataStr(asset.data.record_type)}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-xs">{dataStr(asset.data.record_value)}</td>
+      <td className="px-3 py-2 text-foreground">{asset.label}</td>
+      <td className="px-3 py-2 text-muted-foreground">{dataStr(asset.data.record_type)}</td>
+      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.record_value)}>{dataStr(asset.data.record_value)}</td>
     </>
   )
 }
@@ -176,9 +176,9 @@ function DomainColumns({ asset }: { asset: Asset }) {
 function IPColumns({ asset }: { asset: Asset }) {
   return (
     <>
-      <td className="px-3 py-2 text-foreground font-mono text-xs">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-xs">{dataStr(asset.data.domains)}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs tabular-nums">{dataStr(asset.data.open_ports)}</td>
+      <td className="px-3 py-2 text-foreground font-mono">{asset.label}</td>
+      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.domains)}>{dataStr(asset.data.domains)}</td>
+      <td className="px-3 py-2 text-muted-foreground tabular-nums">{dataStr(asset.data.open_ports)}</td>
     </>
   )
 }
@@ -186,10 +186,10 @@ function IPColumns({ asset }: { asset: Asset }) {
 function SubdomainColumns({ asset }: { asset: Asset }) {
   return (
     <>
-      <td className="px-3 py-2 text-xs text-foreground">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs">{dataStr(asset.data.root_domain)}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs">{dataStr(asset.data.record_type)}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-xs">{dataStr(asset.data.record_value)}</td>
+      <td className="px-3 py-2 text-foreground">{asset.label}</td>
+      <td className="px-3 py-2 text-muted-foreground">{dataStr(asset.data.root_domain)}</td>
+      <td className="px-3 py-2 text-muted-foreground">{dataStr(asset.data.record_type)}</td>
+      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.record_value)}>{dataStr(asset.data.record_value)}</td>
     </>
   )
 }
@@ -197,10 +197,10 @@ function SubdomainColumns({ asset }: { asset: Asset }) {
 function ServiceColumns({ asset }: { asset: Asset }) {
   return (
     <>
-      <td className="px-3 py-2 text-foreground text-xs truncate max-w-xs">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs tabular-nums">{dataStr(asset.data.status_code)}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-[200px]">{dataStr(asset.data.technologies)}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs truncate max-w-xs">{dataStr(asset.data.title)}</td>
+      <td className="px-3 py-2 text-foreground truncate max-w-xs" title={asset.label}>{asset.label}</td>
+      <td className="px-3 py-2 text-muted-foreground tabular-nums">{dataStr(asset.data.status_code)}</td>
+      <td className="px-3 py-2 text-muted-foreground truncate max-w-[200px]" title={dataStr(asset.data.technologies)}>{dataStr(asset.data.technologies)}</td>
+      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.title)}>{dataStr(asset.data.title)}</td>
     </>
   )
 }
@@ -210,9 +210,9 @@ function EndpointColumns({ asset }: { asset: Asset }) {
   const params = Array.isArray(asset.data.params) ? asset.data.params.length : 0
   return (
     <>
-      <td className="px-3 py-2 text-xs"><MethodBadge method={method} /></td>
-      <td className="px-3 py-2 text-foreground text-xs truncate max-w-md font-mono">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs">{params}</td>
+      <td className="px-3 py-2"><MethodBadge method={method} /></td>
+      <td className="px-3 py-2 text-foreground truncate max-w-md font-mono" title={asset.label}>{asset.label}</td>
+      <td className="px-3 py-2 text-muted-foreground">{params}</td>
     </>
   )
 }
@@ -220,9 +220,9 @@ function EndpointColumns({ asset }: { asset: Asset }) {
 function AppColumns({ asset }: { asset: Asset }) {
   return (
     <>
-      <td className="px-3 py-2 text-xs text-foreground">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs font-mono">{dataStr(asset.data.bundle_id)}</td>
-      <td className="px-3 py-2 text-muted-foreground text-xs">{dataStr(asset.data.category)}</td>
+      <td className="px-3 py-2 text-foreground">{asset.label}</td>
+      <td className="px-3 py-2 text-muted-foreground font-mono">{dataStr(asset.data.bundle_id)}</td>
+      <td className="px-3 py-2 text-muted-foreground">{dataStr(asset.data.category)}</td>
     </>
   )
 }
@@ -290,7 +290,7 @@ function DetailPanel({ asset, onClose }: { asset: Asset; onClose: () => void }) 
           <div className="space-y-2">
             {Object.entries(asset.data).map(([key, val]) => (
               <div key={key} className="flex flex-col gap-0.5">
-                <span className="text-xs text-muted-foreground uppercase tracking-wider">{key.replace(/_/g, ' ')}</span>
+                <span className="text-xs text-muted-foreground first-letter:uppercase">{key.replace(/_/g, ' ')}</span>
                 <span className="text-sm text-foreground break-all">
                   {typeof val === 'object' && val !== null ? (
                     <pre className="text-xs bg-muted rounded p-2 overflow-x-auto whitespace-pre-wrap">
@@ -332,7 +332,7 @@ function DetailPanel({ asset, onClose }: { asset: Asset; onClose: () => void }) 
                       <span className="text-sm font-medium text-foreground truncate">{f.vulnclass}</span>
                     </div>
                     {f.location && (
-                      <p className="mb-1 truncate font-mono text-xs text-muted-foreground">{formatLocation(f.location)}</p>
+                      <p className="mb-1 truncate font-mono text-xs text-muted-foreground" title={formatLocation(f.location)}>{formatLocation(f.location)}</p>
                     )}
                     <p className="text-xs text-muted-foreground line-clamp-2">{f.summary}</p>
                   </Link>
@@ -496,7 +496,7 @@ export default function Assets() {
               <button
                 type="button"
                 onClick={() => refetch()}
-                className="mt-2 text-xs font-medium text-rose-500 hover:text-rose-700 dark:hover:text-rose-300"
+                className="mt-2 text-xs font-medium text-rose-700 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
               >
                 Try again
               </button>
@@ -524,13 +524,13 @@ export default function Assets() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[600px]">
+            <table className="w-full text-left text-sm min-w-[600px]">
               <thead>
                 <tr className="border-b border-border bg-muted">
                   {headers.map((h) => (
                     <th
                       key={h}
-                      className="px-3 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider"
+                      className="px-3 py-2 font-semibold text-muted-foreground"
                     >
                       {h}
                     </th>

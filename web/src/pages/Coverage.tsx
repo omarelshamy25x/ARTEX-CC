@@ -102,10 +102,10 @@ function OutcomeFilter({ entries, active, onToggle }: {
 function GapKindBadge({ kind }: { kind: string }) {
   const label = GAP_KIND_LABELS[kind] ?? kind
   const colorMap: Record<string, string> = {
-    needs_follow_up: 'bg-amber-500/10 text-amber-500 border-amber-500/20',
-    unrecorded_risk_class: 'bg-violet-500/10 text-violet-400 border-violet-500/20',
-    missing_evidence: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
-    missing_reason: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
+    needs_follow_up: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20',
+    unrecorded_risk_class: 'bg-violet-500/10 text-violet-700 dark:text-violet-400 border-violet-500/20',
+    missing_evidence: 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20',
+    missing_reason: 'bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/20',
   }
   return (
     <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium', colorMap[kind] ?? 'bg-slate-500/10 text-muted-foreground border-slate-500/20')}>
@@ -144,11 +144,11 @@ function CoverageMatrix({ entries }: { entries: CoverageEntry[] }) {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border">
-            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider sticky left-0 bg-background">
+            <th className="px-3 py-2 text-left font-semibold text-muted-foreground sticky left-0 bg-background">
               Surface
             </th>
             {riskAreas.map(ra => (
-              <th key={ra} className="px-3 py-2 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">
+              <th key={ra} className="px-3 py-2 text-left font-semibold text-muted-foreground first-letter:uppercase whitespace-nowrap">
                 {ra}
               </th>
             ))}
@@ -218,7 +218,7 @@ function GapsList({ gaps }: { gaps: CoverageGap[] }) {
       {gaps.map((g, i) => (
         <div key={i} className="flex items-center gap-2 md:gap-3 px-2 md:px-3 py-2 rounded-md bg-muted flex-wrap min-w-0">
           <GapKindBadge kind={g.kind} />
-          {g.surface && <span className="text-sm text-foreground min-w-0 truncate">{g.surface}</span>}
+          {g.surface && <span className="text-sm text-foreground min-w-0 truncate" title={g.surface}>{g.surface}</span>}
           <span className="text-sm text-muted-foreground min-w-0 truncate">{g.risk_area}</span>
         </div>
       ))}
@@ -375,7 +375,7 @@ export default function Coverage() {
             <button
               type="button"
               onClick={() => refetchStats()}
-              className="mt-2 text-xs font-medium text-rose-500 hover:text-rose-700 dark:hover:text-rose-300"
+              className="mt-2 text-xs font-medium text-rose-700 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
             >
               Try again
             </button>
@@ -385,7 +385,7 @@ export default function Coverage() {
         ) : (
           <>
             <section>
-              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-3">
+              <h2 className="text-sm font-semibold text-muted-foreground mb-3">
                 Coverage Matrix
               </h2>
               <div className="border border-border rounded-lg overflow-hidden">
@@ -397,7 +397,7 @@ export default function Coverage() {
             </section>
 
             <section>
-              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-3">
+              <h2 className="text-sm font-semibold text-muted-foreground mb-3">
                 Gaps
                 {gapCount > 0 && (
                   <span className="ml-2 inline-flex items-center rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
@@ -409,7 +409,7 @@ export default function Coverage() {
             </section>
 
             <section>
-              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-3">
+              <h2 className="text-sm font-semibold text-muted-foreground mb-3">
                 Unexamined Risk Classes
                 {unexaminedCount > 0 && (
                   <span className="ml-2 inline-flex items-center rounded-full bg-violet-100 dark:bg-violet-900/30 px-2 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300">
@@ -423,7 +423,7 @@ export default function Coverage() {
         )}
 
         <section>
-          <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-3">
+          <h2 className="text-sm font-semibold text-muted-foreground mb-3">
             Structural Gaps
           </h2>
           {gapsError ? (
@@ -432,7 +432,7 @@ export default function Coverage() {
               <button
                 type="button"
                 onClick={() => refetchGaps()}
-                className="mt-2 text-xs font-medium text-rose-500 hover:text-rose-700 dark:hover:text-rose-300"
+                className="mt-2 text-xs font-medium text-rose-700 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
               >
                 Try again
               </button>

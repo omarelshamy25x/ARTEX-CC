@@ -21,7 +21,7 @@ import type { ChatEvent } from '../lib/chat-types'
 
 const PANE = 'rounded-xl bg-card ring-1 ring-foreground/10'
 const PILL_TRIGGER =
-  "gap-1.5 rounded-full border-border/60 bg-muted/30 pr-2 pl-3 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[size=sm]:h-8 data-[size=sm]:rounded-full dark:bg-muted/30 dark:hover:bg-muted/60 [&_svg:not([class*='size-'])]:size-3.5"
+  "gap-1.5 rounded-full border-border/60 bg-muted/30 pr-2 pl-3 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground data-[size=sm]:h-8 data-[size=sm]:rounded-full dark:bg-muted/30 dark:hover:bg-muted/60 [&_svg:not([class*='size-'])]:size-3.5"
 
 function lastUsage(events: ChatEvent[]) {
   for (let i = events.length - 1; i >= 0; i--) {
@@ -82,9 +82,9 @@ export default function Chat() {
       {conversation ? (
         <div className={`${PANE} flex min-h-0 min-w-0 flex-col`}>
           <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <Badge className="px-1.5 py-0 text-[10px]">{conversation.model}</Badge>
+            <Badge className="px-1.5 py-0 text-xs">{conversation.model}</Badge>
             {(conversation.account_id || accounts.length > 0) && (
-              <Badge variant="outline" className="px-1.5 py-0 text-[10px]" title="Claude account">
+              <Badge variant="outline" className="px-1.5 py-0 text-xs" title="Claude account">
                 {accountLabel(accounts, conversation.account_id)}
               </Badge>
             )}

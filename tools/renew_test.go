@@ -10,19 +10,30 @@ import (
 )
 
 type renewCall struct {
-	ids    []int64
-	holder string
-	lease  time.Duration
+	exploration int64
+	ids         []int64
+	holder      string
+	lease       time.Duration
 }
 
 type renewRecorder struct {
 	*explorationMockStore
-	calls []renewCall
+	calls      []renewCall
+	addFinding error
+	finding    FindingInput
 }
 
-func (m *renewRecorder) RenewIntentClaims(_ context.Context, _ int64, ids []int64, holder string, lease time.Duration) error {
-	m.calls = append(m.calls, renewCall{ids, holder, lease})
+func (m *renewRecorder) RenewIntentClaims(_ context.Context, explorationID int64, ids []int64, holder string, lease time.Duration) error {
+	m.calls = append(m.calls, renewCall{explorationID, ids, holder, lease})
 	return nil
+}
+
+func (m *renewRecorder) AddFinding(ctx context.Context, f FindingInput) (int64, int64, error) {
+	m.finding = f
+	if m.addFinding != nil {
+		return 0, 0, m.addFinding
+	}
+	return m.explorationMockStore.AddFinding(ctx, f)
 }
 
 func newRenewRecorder() *renewRecorder {
@@ -49,7 +60,7 @@ func TestWritesRenewTheCallersClaim(t *testing.T) {
 	for _, c := range cases {
 		ms := newRenewRecorder()
 		reg := NewRegistry()
-		RegisterAll(reg, ms, 1, 1)
+		RegisterAll(reg, ms, 1, 2)
 		tool, ok := reg.Lookup(c.tool)
 		if !ok {
 			t.Fatalf("%s not registered", c.tool)
@@ -69,9 +80,26 @@ func TestWritesRenewTheCallersClaim(t *testing.T) {
 			t.Fatalf("%s %s: %d renewals, want 1", c.tool, c.in, len(ms.calls))
 		}
 		got := ms.calls[0]
-		if fmt.Sprint(got.ids) != c.want || got.holder != "sess-a" || got.lease != IntentLease {
-			t.Errorf("%s renewed %+v, want %s for sess-a over %v", c.tool, got, c.want, IntentLease)
+		if got.exploration != 2 || fmt.Sprint(got.ids) != c.want || got.holder != "sess-a" || got.lease != IntentLease {
+			t.Errorf("%s renewed %+v, want %s in exploration 2 for sess-a over %v", c.tool, got, c.want, IntentLease)
 		}
+	}
+}
+
+func TestDuplicateFindingRenewsTheCallersClaim(t *testing.T) {
+	t.Parallel()
+	ms := newRenewRecorder()
+	ms.addFinding = &DuplicateFindingError{Existing: Finding{ID: 3, NodeID: 11}}
+	reg := NewRegistry()
+	RegisterAll(reg, ms, 1, 2)
+	tool, _ := reg.Lookup("report_finding")
+
+	r, _ := tool.Run(WithSessionID(context.Background(), "sess-a"), json.RawMessage(`{"vulnclass": "sqli", "severity": "high", "summary": "x", "intent_id": 7, "asset_ids": [5], "method": "GET", "path": "/x"}`))
+	if r.IsError || !strings.Contains(r.Content, "duplicate_of") || ms.finding.Fingerprint == "" {
+		t.Fatalf("report_finding of a duplicate: %s (fingerprint %q)", r.Content, ms.finding.Fingerprint)
+	}
+	if len(ms.calls) != 1 || ms.calls[0].exploration != 2 || fmt.Sprint(ms.calls[0].ids) != "[7]" || ms.calls[0].holder != "sess-a" {
+		t.Errorf("renewed %+v, want [7] in exploration 2 for sess-a", ms.calls)
 	}
 }
 

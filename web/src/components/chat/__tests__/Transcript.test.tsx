@@ -58,7 +58,7 @@ describe('Transcript subagent activity', () => {
   it('labels subagent events whose parent call is not loaded', () => {
     render(<Transcript events={[ev({ kind: 'text', text: 'Orphan step.', parent_tool_use_id: 'toolu_gone' })]} />)
     expect(screen.queryByTestId('subagent-group')).toBeNull()
-    expect(screen.getByText('subagent')).toBeInTheDocument()
+    expect(screen.getByText('Subagent')).toBeInTheDocument()
     expect(screen.getByText('Orphan step.')).toBeInTheDocument()
   })
 })

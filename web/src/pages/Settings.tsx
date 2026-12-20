@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Settings as SettingsIcon, ShieldCheck, Lock,
 import { getEngagement, getConstraints } from '../lib/api'
 import type { Constraint, EngagementData } from '../lib/types'
 import { usePreferences } from '../stores/preferences'
-import type { ThemeMode, ContentLayout } from '../stores/preferences'
+import type { ThemeMode, ContentLayout, UIFont, TextSize } from '../stores/preferences'
 import { Skeleton } from '../components/ui/skeleton'
 import { SettingsSkeleton } from '../components/skeletons/SettingsSkeleton'
 import { Button } from '../components/ui/button'
@@ -165,6 +165,29 @@ function AppearanceTab() {
             </SelectContent>
           </SelectRoot>
         </SettingRow>
+        <SettingRow label="Font" hint="Atkinson Hyperlegible tells apart I, l and 1, and O and 0.">
+          <SelectRoot value={prefs.ui_font} onValueChange={v => prefs.setUIFont(v as UIFont)}>
+            <SelectTrigger aria-label="Font">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="atkinson">Atkinson Hyperlegible</SelectItem>
+              <SelectItem value="geist">Geist</SelectItem>
+            </SelectContent>
+          </SelectRoot>
+        </SettingRow>
+        <SettingRow label="Text size" hint="Scales text and spacing together.">
+          <SelectRoot value={prefs.text_size} onValueChange={v => prefs.setTextSize(v as TextSize)}>
+            <SelectTrigger aria-label="Text size">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="100">100%</SelectItem>
+              <SelectItem value="112.5">112.5%</SelectItem>
+              <SelectItem value="125">125%</SelectItem>
+            </SelectContent>
+          </SelectRoot>
+        </SettingRow>
       </CardContent>
     </Card>
   )
@@ -206,7 +229,7 @@ function EngagementTab() {
           <button
             type="button"
             onClick={() => refetchEng()}
-            className="mt-2 text-xs font-medium text-rose-500 hover:text-rose-700 dark:hover:text-rose-300"
+            className="mt-2 text-xs font-medium text-rose-700 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
           >
             Try again
           </button>
@@ -271,7 +294,7 @@ function EngagementTab() {
                 <button
                   type="button"
                   onClick={() => refetchCon()}
-                  className="mt-2 text-xs font-medium text-rose-500 hover:text-rose-700 dark:hover:text-rose-300"
+                  className="mt-2 text-xs font-medium text-rose-700 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
                 >
                   Try again
                 </button>
@@ -289,7 +312,7 @@ function EngagementTab() {
           <CollapsibleSection title="Credentials" icon={Lock} defaultOpen={false}>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span>{engagement?.task_credentials?.length ?? 0} credentials stored</span>
-              <Link to="/credentials" className="text-emerald-500 hover:text-emerald-400 text-xs">View all</Link>
+              <Link to="/credentials" className="text-xs text-emerald-700 hover:text-emerald-900 dark:text-emerald-400 dark:hover:text-emerald-300">View all</Link>
             </div>
           </CollapsibleSection>
 

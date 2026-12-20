@@ -14,7 +14,7 @@ export const HintNode = memo(function HintNode({ data }: NodeProps & { data: Gra
       <div className="p-2.5">
         <div className="flex items-center gap-1.5 mb-1">
           <Lightbulb size={14} className="text-violet-500 shrink-0" />
-          <span className="text-[10px] text-muted-foreground">#{data.id}</span>
+          <span className="text-xs text-muted-foreground">#{data.id}</span>
         </div>
         <p className="text-xs text-foreground leading-snug line-clamp-3">{text}</p>
       </div>
