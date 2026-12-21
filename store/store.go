@@ -37,9 +37,10 @@ type Store struct {
 	*sql.DB
 	credentialKey []byte // 32-byte AES-256-GCM key; nil means plaintext
 
-	// agentScopeAutoApprove enforces an agent's scope widening at once,
-	// marked auto_approved, instead of holding it pending.
-	agentScopeAutoApprove bool
+	// agentScopeAutoApproveTask is the engagement that opted in to agent
+	// scope auto-approve: an agent's widening of its scope is enforced at
+	// once, marked auto_approved, instead of held pending. 0 is none.
+	agentScopeAutoApproveTask int64
 }
 
 func extractHost(dsn string) string {
@@ -91,7 +92,14 @@ func (s *Store) Close() error { return s.DB.Close() }
 
 func (s *Store) SetCredentialKey(key []byte) { s.credentialKey = key }
 
-func (s *Store) SetAgentScopeAutoApprove(on bool) { s.agentScopeAutoApprove = on }
+// SetAgentScopeAutoApprove opts engagement taskID in to agent scope
+// auto-approve. Every other engagement keeps requiring approval, whichever
+// one is active when an agent writes scope.
+func (s *Store) SetAgentScopeAutoApprove(taskID int64) { s.agentScopeAutoApproveTask = taskID }
+
+func (s *Store) autoApprovesTask(taskID int64) bool {
+	return taskID > 0 && taskID == s.agentScopeAutoApproveTask
+}
 
 func (s *Store) CreateEngagement(ctx context.Context, goal, description string) (taskID int64, explorationID int64, err error) {
 	explorationID, err = s.CreateExploration(description, goal)

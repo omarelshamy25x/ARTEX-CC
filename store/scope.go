@@ -46,6 +46,33 @@ const companyScopeEnforcedSQL = `
 	EXISTS (SELECT 1 FROM task_scope WHERE company_id = $1 AND kind = 'company' AND NOT pending)
 	OR EXISTS (SELECT 1 FROM tasks WHERE company_id = $1)`
 
+// companyScopeEnforcedElsewhereSQL is true when company $1's host lines are
+// part of the enforced scope of some task other than $2.
+const companyScopeEnforcedElsewhereSQL = `
+	EXISTS (SELECT 1 FROM task_scope WHERE company_id = $1 AND kind = 'company' AND NOT pending AND task_id <> $2)
+	OR EXISTS (SELECT 1 FROM tasks WHERE company_id = $1 AND id <> $2)`
+
+// shareCompanySQL locks company $1 against AddCompanyScope, which holds it
+// FOR NO KEY UPDATE while it decides from the tasks enforcing the company.
+// A transaction that makes a task enforce the company takes it first, so
+// that decision never misses an enforcement that has not committed yet.
+const shareCompanySQL = `SELECT 1 FROM companies WHERE id = $1 FOR SHARE`
+
+// companyScopeApproval reports whether an agent's new host line for a company
+// waits for approval (hold) or is enforced at once as auto_approved (auto).
+// Companies are shared, so the line widens every task whose scope covers the
+// company: it is auto-approved only when the opted-in engagement is the only
+// such task.
+func (s *Store) companyScopeApproval(ctx context.Context, tx *sql.Tx, companyID int64) (hold, auto bool, err error) {
+	var enforced, elsewhere bool
+	if err := tx.QueryRowContext(ctx, `SELECT `+companyScopeEnforcedSQL+`, `+companyScopeEnforcedElsewhereSQL,
+		companyID, s.agentScopeAutoApproveTask).Scan(&enforced, &elsewhere); err != nil {
+		return false, false, err
+	}
+	auto = enforced && s.agentScopeAutoApproveTask > 0 && !elsewhere
+	return enforced && !auto, auto, nil
+}
+
 // localIPv4 is the private, CGNAT and loopback space, where a /8 still names
 // one organization's network or one machine.
 var localIPv4 = []netip.Prefix{
@@ -126,9 +153,9 @@ func checkPrefixBreadth(p netip.Prefix) error {
 // AddTaskScope records a scope entry and reports whether it is pending. An
 // agent entry that would widen a task already restricted to a host scope is
 // pending: listed for the operator to approve, but not enforced, unless the
-// agent scope auto-approve opt-in is on, which enforces it at once and marks
-// it auto_approved. Entries from other sources take effect at once and
-// approve a matching pending one.
+// task is the engagement that opted in to agent scope auto-approve, which
+// enforces it at once and marks it auto_approved. Entries from other sources
+// take effect at once and approve a matching pending one.
 func (s *Store) AddTaskScope(ctx context.Context, taskID int64, kind, value, reason, source string) (bool, error) {
 	if source == "" {
 		source = "agent"
@@ -230,12 +257,17 @@ func (s *Store) AddTaskScope(ctx context.Context, taskID int64, kind, value, rea
 	} else if err != nil {
 		return false, err
 	}
+	if ts.CompanyID != nil {
+		if _, err := tx.ExecContext(ctx, shareCompanySQL, *ts.CompanyID); err != nil {
+			return false, err
+		}
+	}
 	pending, autoApproved := false, false
 	if source == "agent" && ts.Kind != "icp" && ts.Kind != "keyword" {
 		if err := tx.QueryRowContext(ctx, `SELECT `+taskScopeRestrictedSQL, taskID).Scan(&pending); err != nil {
 			return false, err
 		}
-		if pending && s.agentScopeAutoApprove {
+		if pending && s.autoApprovesTask(taskID) {
 			pending, autoApproved = false, true
 		}
 	}
@@ -375,16 +407,36 @@ func (s *Store) ListScopeEntries(ctx context.Context, taskID int64) ([]tools.Sco
 // ApproveScopeEntry enforces a pending entry of the task's scope or of a
 // company the task names.
 func (s *Store) ApproveScopeEntry(ctx context.Context, taskID int64, table string, id int64) error {
-	var q string
 	switch table {
 	case "task":
-		q = `UPDATE task_scope SET pending = false, updated_at = now() WHERE task_id = $1 AND id = $2`
+		tx, err := s.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback() //nolint:errcheck
+		var companyID sql.NullInt64
+		err = tx.QueryRowContext(ctx, `SELECT company_id FROM task_scope WHERE task_id = $1 AND id = $2`, taskID, id).Scan(&companyID)
+		if err == sql.ErrNoRows {
+			return tools.ErrScopeEntryNotFound
+		} else if err != nil {
+			return err
+		}
+		if companyID.Valid {
+			if _, err := tx.ExecContext(ctx, shareCompanySQL, companyID.Int64); err != nil {
+				return err
+			}
+		}
+		if err := scopeRowAffected(tx.ExecContext(ctx,
+			`UPDATE task_scope SET pending = false, updated_at = now() WHERE task_id = $1 AND id = $2`, taskID, id)); err != nil {
+			return err
+		}
+		return tx.Commit()
 	case "company":
-		q = `UPDATE company_scope SET pending = false, updated_at = now() WHERE id = $2 AND company_id IN (` + taskCompaniesSQL + `)`
+		q := `UPDATE company_scope SET pending = false, updated_at = now() WHERE id = $2 AND company_id IN (` + taskCompaniesSQL + `)`
+		return scopeRowAffected(s.ExecContext(ctx, q, taskID, id))
 	default:
 		return fmt.Errorf("unknown scope table: %s", table)
 	}
-	return scopeRowAffected(s.ExecContext(ctx, q, taskID, id))
 }
 
 // DeleteScopeEntry removes an entry of the task's scope or of a company the

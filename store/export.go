@@ -604,8 +604,8 @@ func (s *Store) ImportEngagementData(ctx context.Context, data *tools.Engagement
 		if oldID > 0 {
 			companyIDMap[oldID] = newID
 		}
-		var enforced bool
-		if err := tx.QueryRowContext(ctx, `SELECT `+companyScopeEnforcedSQL, newID).Scan(&enforced); err != nil {
+		hold, auto, err := s.companyScopeApproval(ctx, tx, newID)
+		if err != nil {
 			return 0, 0, fmt.Errorf("import company %q: %w", name, err)
 		}
 		lines, _ := c["scope"].([]any)
@@ -627,12 +627,9 @@ func (s *Store) ImportEngagementData(ctx context.Context, data *tools.Engagement
 				} else {
 					netVal = value
 				}
-				if enforced && !pending {
-					if s.agentScopeAutoApprove {
-						autoApproved = true
-					} else {
-						pending = true
-					}
+				if !pending {
+					pending = hold
+					autoApproved = autoApproved || auto
 				}
 			default:
 				valueVal = value

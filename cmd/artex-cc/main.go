@@ -177,8 +177,9 @@ func cookieSecure(env string) (*bool, error) {
 	return &b, nil
 }
 
-// agentScopeAutoApprove resolves the engagement's agent_scope_auto_approve
-// setting and ARTEX_AGENT_SCOPE_AUTO_APPROVE, which overrides it either way.
+// agentScopeAutoApprove resolves the agent_scope_auto_approve setting of the
+// engagement in .artex.json and ARTEX_AGENT_SCOPE_AUTO_APPROVE, which
+// overrides it either way. The result applies to that engagement only.
 // An unparsable env value is an error, so a typo cannot silently change who
 // approves scope.
 func agentScopeAutoApprove(engagement bool, env string) (bool, error) {
@@ -191,6 +192,35 @@ func agentScopeAutoApprove(engagement bool, env string) (bool, error) {
 		return false, fmt.Errorf("ARTEX_AGENT_SCOPE_AUTO_APPROVE=%q is not a boolean (use 1/true or 0/false)", env)
 	}
 	return b, nil
+}
+
+type autoApproveStore interface {
+	GetEngagement(ctx context.Context, id int64) (*tools.EngagementDetail, error)
+	SetAgentScopeAutoApprove(taskID int64)
+}
+
+// applyAgentScopeAutoApprove opts the engagement in .artex.json in to agent
+// scope auto-approve when on. It must still exist: after a database reset,
+// a new engagement that reuses its id has not opted in.
+func applyAgentScopeAutoApprove(ctx context.Context, s autoApproveStore, on bool, taskID int64) error {
+	if !on {
+		return nil
+	}
+	if taskID <= 0 {
+		slog.Warn("agent scope auto-approve is on but .artex.json names no engagement, so it applies to none")
+		return nil
+	}
+	eng, err := s.GetEngagement(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if eng == nil {
+		slog.Warn("agent scope auto-approve is on but the engagement in .artex.json does not exist, so it applies to none", "task_id", taskID)
+		return nil
+	}
+	s.SetAgentScopeAutoApprove(taskID)
+	slog.Warn("agent scope auto-approve is on: agents can widen this engagement's enforced scope without operator approval", "task_id", taskID)
+	return nil
 }
 
 // allowedHosts resolves --allowed-host and ARTEX_ALLOWED_HOSTS. Each value may
@@ -560,9 +590,9 @@ func cmdServe(args []string) {
 		slog.Error("invalid agent scope auto-approve setting", "err", err)
 		os.Exit(1)
 	}
-	if autoScope {
-		s.SetAgentScopeAutoApprove(true)
-		slog.Warn("agent scope auto-approve is on: agents can widen the enforced scope without operator approval")
+	if err := applyAgentScopeAutoApprove(ctx, s, autoScope, engCfg.TaskID); err != nil {
+		slog.Error("failed to look up the agent scope auto-approve engagement", "err", err)
+		os.Exit(1)
 	}
 
 	var credentialKey []byte

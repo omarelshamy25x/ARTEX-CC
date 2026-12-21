@@ -107,7 +107,7 @@ func expectCompanyScopeTx(mock sqlmock.Sqlmock, enforced bool) {
 	mock.ExpectQuery("SELECT id FROM companies WHERE id = \\$1 FOR NO KEY UPDATE").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(1)))
 	mock.ExpectQuery("SELECT\\s+EXISTS").
-		WillReturnRows(sqlmock.NewRows([]string{"enforced"}).AddRow(enforced))
+		WillReturnRows(sqlmock.NewRows([]string{"enforced", "elsewhere"}).AddRow(enforced, enforced))
 }
 
 func TestAddCompanyScopeDomain(t *testing.T) {

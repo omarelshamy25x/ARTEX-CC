@@ -9,18 +9,18 @@ import (
 	"github.com/SREsAreHumanToo/ARTEX-CC/tools"
 )
 
-func autoApproveStore(s *Store) *Store {
+func autoApproveStore(s *Store, taskID int64) *Store {
 	c := *s
-	c.agentScopeAutoApprove = true
+	c.SetAgentScopeAutoApprove(taskID)
 	return &c
 }
 
 func TestAgentScopeAutoApprove(t *testing.T) {
 	t.Parallel()
 	shared := testDB(t)
-	s := autoApproveStore(shared)
 	ctx := context.Background()
-	taskID, expID := testEngagement(t, s, "scope-auto-approve")
+	taskID, expID := testEngagement(t, shared, "scope-auto-approve")
+	s := autoApproveStore(shared, taskID)
 	start := overviewCursor(t, s, expID)
 
 	addScope(t, s, taskID, "root_domain", "auto-own.example", "agent")
@@ -80,9 +80,10 @@ func TestAgentScopeAutoApprove(t *testing.T) {
 
 func TestAgentCompanyScopeAutoApprove(t *testing.T) {
 	t.Parallel()
-	s := autoApproveStore(testDB(t))
+	shared := testDB(t)
 	ctx := context.Background()
-	taskID, expID := testEngagement(t, s, "company-scope-auto-approve")
+	taskID, expID := testEngagement(t, shared, "company-scope-auto-approve")
+	s := autoApproveStore(shared, taskID)
 	suffix := time.Now().UnixNano()
 	name := fmt.Sprintf("auto-co-%d", suffix)
 	extra := fmt.Sprintf("auto-co-extra-%d.example", suffix)
@@ -116,9 +117,10 @@ func TestAgentCompanyScopeAutoApprove(t *testing.T) {
 
 func TestImportIntoEnforcedCompanyAutoApprove(t *testing.T) {
 	t.Parallel()
-	s := autoApproveStore(testDB(t))
+	shared := testDB(t)
 	ctx := context.Background()
-	taskID, _ := testEngagement(t, s, "import-company-auto-approve")
+	taskID, _ := testEngagement(t, shared, "import-company-auto-approve")
+	s := autoApproveStore(shared, taskID)
 	suffix := time.Now().UnixNano()
 	name := fmt.Sprintf("import-auto-co-%d", suffix)
 	extra := fmt.Sprintf("import-auto-%d.example", suffix)
@@ -147,4 +149,211 @@ func TestImportIntoEnforcedCompanyAutoApprove(t *testing.T) {
 	if e := scopeEntry(t, s, taskID, held); !e.Pending || e.AutoApproved {
 		t.Errorf("line exported as pending = %+v, want still pending", e)
 	}
+}
+
+func TestAgentScopeAutoApproveOnlyForOptedInEngagement(t *testing.T) {
+	t.Parallel()
+	shared := testDB(t)
+	optedIn, _ := testEngagement(t, shared, "auto-approve-opted-in")
+	other, _ := testEngagement(t, shared, "auto-approve-other")
+	s := autoApproveStore(shared, optedIn)
+	suffix := time.Now().UnixNano()
+	addScope(t, s, optedIn, "root_domain", fmt.Sprintf("opted-own-%d.example", suffix), "manual")
+	addScope(t, s, other, "root_domain", fmt.Sprintf("other-own-%d.example", suffix), "manual")
+
+	otherWide := fmt.Sprintf("other-wide-%d.example", suffix)
+	if !addScope(t, s, other, "root_domain", otherWide, "agent") {
+		t.Error("agent widening of an engagement that never opted in is enforced, want pending")
+	}
+	assertInScope(t, s, other, "www."+otherWide, false)
+	if e := scopeEntry(t, s, other, otherWide); !e.Pending || e.AutoApproved {
+		t.Errorf("entry = %+v, want pending and not auto_approved", e)
+	}
+
+	optedWide := fmt.Sprintf("opted-wide-%d.example", suffix)
+	if addScope(t, s, optedIn, "root_domain", optedWide, "agent") {
+		t.Error("agent widening of the opted-in engagement is pending, want enforced")
+	}
+	if e := scopeEntry(t, s, optedIn, optedWide); e.Pending || !e.AutoApproved {
+		t.Errorf("entry = %+v, want enforced and auto_approved", e)
+	}
+}
+
+func TestAgentCompanyScopeAutoApproveOnlyForOptedInEngagement(t *testing.T) {
+	t.Parallel()
+	shared := testDB(t)
+	ctx := context.Background()
+	optedIn, _ := testEngagement(t, shared, "company-auto-approve-opted-in")
+	other, _ := testEngagement(t, shared, "company-auto-approve-other")
+	s := autoApproveStore(shared, optedIn)
+	suffix := time.Now().UnixNano()
+
+	for _, tt := range []struct {
+		name     string
+		tasks    []int64
+		wantAuto bool
+	}{
+		{name: "other", tasks: []int64{other}},
+		{name: "opted", tasks: []int64{optedIn}, wantAuto: true},
+		{name: "both", tasks: []int64{optedIn, other}},
+	} {
+		company := fmt.Sprintf("auto-co-%s-%d", tt.name, suffix)
+		companyID := addScopedCompany(t, s, company, fmt.Sprintf("auto-co-%s-own-%d.example", tt.name, suffix))
+		for _, task := range tt.tasks {
+			addScope(t, s, task, "company", company, "manual")
+		}
+		line := fmt.Sprintf("auto-co-%s-wide-%d.example", tt.name, suffix)
+		_, pending, _, _, err := s.AddCompanyScope(ctx, companyID, []string{line}, "found later")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pending == 0; got != tt.wantAuto {
+			t.Errorf("%s: pending = %d, want auto-approved %v", tt.name, pending, tt.wantAuto)
+		}
+		for _, task := range tt.tasks {
+			if e := scopeEntry(t, s, task, line); e.Pending == tt.wantAuto || e.AutoApproved != tt.wantAuto {
+				t.Errorf("%s: line in task %d = %+v, want auto_approved %v", tt.name, task, e, tt.wantAuto)
+			}
+		}
+	}
+}
+
+func TestImportCompanyScopeAutoApproveOnlyForOptedInEngagement(t *testing.T) {
+	t.Parallel()
+	shared := testDB(t)
+	ctx := context.Background()
+	optedIn, _ := testEngagement(t, shared, "import-auto-approve-opted-in")
+	other, _ := testEngagement(t, shared, "import-auto-approve-other")
+	s := autoApproveStore(shared, optedIn)
+	suffix := time.Now().UnixNano()
+	name := fmt.Sprintf("import-other-co-%d", suffix)
+	line := fmt.Sprintf("import-other-wide-%d.example", suffix)
+	addScopedCompany(t, s, name, fmt.Sprintf("import-other-own-%d.example", suffix))
+	addScope(t, s, other, "company", name, "manual")
+
+	data := &tools.EngagementExport{
+		Version: 1,
+		Goal:    "imported",
+		Companies: []map[string]any{{
+			"id": float64(1), "name": name,
+			"scope": []any{map[string]any{"kind": "domain", "value": line, "raw": line}},
+		}},
+	}
+	if _, _, err := s.ImportEngagementData(ctx, data); err != nil {
+		t.Fatalf("ImportEngagementData: %v", err)
+	}
+	assertInScope(t, s, other, "www."+line, false)
+	if e := scopeEntry(t, s, other, line); !e.Pending || e.AutoApproved {
+		t.Errorf("imported line = %+v, want pending and not auto_approved", e)
+	}
+}
+
+// A task covers its own company (tasks.company_id) without a task_scope
+// entry; that coverage holds the opted-in engagement's new lines too.
+func TestAgentCompanyScopeHeldForAnotherTasksCompany(t *testing.T) {
+	t.Parallel()
+	shared := testDB(t)
+	ctx := context.Background()
+	optedIn, _ := testEngagement(t, shared, "task-company-opted-in")
+	s := autoApproveStore(shared, optedIn)
+	suffix := time.Now().UnixNano()
+	name := fmt.Sprintf("task-company-co-%d", suffix)
+	companyID := addScopedCompany(t, s, name, fmt.Sprintf("task-company-own-%d.example", suffix))
+	addScope(t, s, optedIn, "company", name, "manual")
+
+	other, _, err := s.ImportEngagementData(ctx, &tools.EngagementExport{
+		Version: 1, Goal: "imported", CompanyID: 1,
+		Companies: []map[string]any{{"id": float64(1), "name": name}},
+	})
+	if err != nil {
+		t.Fatalf("ImportEngagementData: %v", err)
+	}
+	line := fmt.Sprintf("task-company-wide-%d.example", suffix)
+	_, pending, _, _, err := s.AddCompanyScope(ctx, companyID, []string{line}, "found later")
+	if err != nil || pending != 1 {
+		t.Fatalf("pending = %d, err = %v, want the line held", pending, err)
+	}
+	for _, task := range []int64{optedIn, other} {
+		if e := scopeEntry(t, s, task, line); !e.Pending || e.AutoApproved {
+			t.Errorf("line in task %d = %+v, want pending and not auto_approved", task, e)
+		}
+	}
+}
+
+// What makes a task enforce a company waits for AddCompanyScope's lock on
+// the company, so its auto-approve decision cannot miss an uncommitted one.
+// Not parallel: it reads which backends wait on a lock.
+func TestCompanyEnforcementWaitsForCompanyScopeDecision(t *testing.T) {
+	shared := testDB(t)
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	company := func(label string) (int64, string) {
+		name := fmt.Sprintf("lock-%s-%d", label, suffix)
+		return addScopedCompany(t, shared, name, fmt.Sprintf("lock-%s-own-%d.example", label, suffix)), name
+	}
+	waits := func(what string, companyID int64, run func() error) {
+		t.Helper()
+		tx, err := shared.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback() //nolint:errcheck
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- run() }()
+		for deadline := time.Now().Add(10 * time.Second); ; {
+			select {
+			case err := <-done:
+				t.Fatalf("%s finished (err %v) while the company was locked, want it to wait", what, err)
+			default:
+			}
+			var waiting bool
+			if err := shared.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%companies%')`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s neither finished nor waited on the company", what)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+
+	task, _ := testEngagement(t, shared, "lock-add")
+	addID, addName := company("add")
+	waits("AddTaskScope company", addID, func() error {
+		_, err := shared.AddTaskScope(ctx, task, "company", addName, "test", "manual")
+		return err
+	})
+
+	held, _ := testEngagement(t, shared, "lock-approve")
+	addScope(t, shared, held, "root_domain", fmt.Sprintf("lock-approve-own-%d.example", suffix), "manual")
+	approveID, approveName := company("approve")
+	if !addScope(t, shared, held, "company", approveName, "agent") {
+		t.Fatal("agent company entry is enforced, want pending")
+	}
+	entry := scopeEntry(t, shared, held, approveName)
+	waits("ApproveScopeEntry", approveID, func() error {
+		return shared.ApproveScopeEntry(ctx, held, "task", entry.ID)
+	})
+
+	importID, importName := company("import")
+	waits("ImportEngagementData with company_id", importID, func() error {
+		_, _, err := shared.ImportEngagementData(ctx, &tools.EngagementExport{
+			Version: 1, Goal: "imported", CompanyID: 1,
+			Companies: []map[string]any{{"id": float64(1), "name": importName}},
+		})
+		return err
+	})
 }

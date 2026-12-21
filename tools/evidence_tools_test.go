@@ -430,7 +430,7 @@ func TestGetEvidenceNotFound(t *testing.T) {
 	RegisterEvidenceTools(reg, es, ms, 1, 1, ExecConfig{}, nil)
 
 	tool, _ := reg.Lookup("get_evidence")
-	r, err := tool.Run(context.Background(), json.RawMessage(`{"id": "nonexistent"}`))
+	r, err := tool.Run(context.Background(), json.RawMessage(`{"id": "ev0123456789abcdef"}`))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

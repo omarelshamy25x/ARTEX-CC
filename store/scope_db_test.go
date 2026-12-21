@@ -411,9 +411,20 @@ func TestAddTaskScopeValidationErrors(t *testing.T) {
 // expectTaskScopeInsert expects AddTaskScope's transaction; restrictCheck is
 // whether it asks if the task is already restricted.
 func expectTaskScopeInsert(mock sqlmock.Sqlmock, restrictCheck bool) {
+	expectTaskScopeInsertFor(mock, 0, restrictCheck)
+}
+
+// expectTaskScopeInsertFor also expects the share lock on companyID, which a
+// company entry takes.
+func expectTaskScopeInsertFor(mock sqlmock.Sqlmock, companyID int64, restrictCheck bool) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT id FROM tasks WHERE id = \\$1 FOR NO KEY UPDATE").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(1)))
+	if companyID > 0 {
+		mock.ExpectExec("SELECT 1 FROM companies WHERE id = \\$1 FOR SHARE").
+			WithArgs(companyID).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+	}
 	if restrictCheck {
 		mock.ExpectQuery("SELECT\\s+EXISTS").
 			WillReturnRows(sqlmock.NewRows([]string{"restricted"}).AddRow(false))
@@ -492,7 +503,7 @@ func TestAddTaskScopeCompanyByID(t *testing.T) {
 		WithArgs(int64(5)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(5)))
 
-	expectTaskScopeInsert(mock, true)
+	expectTaskScopeInsertFor(mock, 5, true)
 
 	if _, err := s.AddTaskScope(ctx, 1, "company", "5", "", "agent"); err != nil {
 		t.Fatalf("AddTaskScope: %v", err)
@@ -508,7 +519,7 @@ func TestAddTaskScopeCompanyByName(t *testing.T) {
 		WithArgs("acme corp").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(7)))
 
-	expectTaskScopeInsert(mock, true)
+	expectTaskScopeInsertFor(mock, 7, true)
 
 	if _, err := s.AddTaskScope(ctx, 1, "company", "Acme Corp", "", "agent"); err != nil {
 		t.Fatalf("AddTaskScope: %v", err)

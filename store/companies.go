@@ -88,7 +88,8 @@ func (s *Store) GetOrCreateCompany(ctx context.Context, name, logo string) (int6
 // AddCompanyScope records an agent's scope lines for a company. While the
 // company is part of an enforced task scope, its new domain, IP and CIDR
 // lines are pending until the operator approves them, or enforced and marked
-// auto_approved under the agent scope auto-approve opt-in.
+// auto_approved when only the engagement that opted in to agent scope
+// auto-approve enforces the company.
 func (s *Store) AddCompanyScope(ctx context.Context, companyID int64, lines []string, reason string) (added, pending, invalid int, errors []string, err error) {
 	tx, err := s.BeginTx(ctx, nil)
 	if err != nil {
@@ -98,11 +99,10 @@ func (s *Store) AddCompanyScope(ctx context.Context, companyID int64, lines []st
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM companies WHERE id = $1 FOR NO KEY UPDATE`, companyID).Scan(&companyID); err != nil {
 		return 0, 0, 0, nil, err
 	}
-	var enforced bool
-	if err := tx.QueryRowContext(ctx, `SELECT `+companyScopeEnforcedSQL, companyID).Scan(&enforced); err != nil {
+	hold, auto, err := s.companyScopeApproval(ctx, tx, companyID)
+	if err != nil {
 		return 0, 0, 0, nil, err
 	}
-	hold, auto := enforced && !s.agentScopeAutoApprove, enforced && s.agentScopeAutoApprove
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
