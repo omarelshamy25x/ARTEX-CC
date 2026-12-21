@@ -590,3 +590,49 @@ func TestCaptureEndingSaysHowAKilledCommandEnded(t *testing.T) {
 		t.Errorf("captureEnding = %q, want %q", got, want)
 	}
 }
+
+// TestCaptureExitCodeReportsNoneForACutHeader: a header read stops at
+// CaptureHeaderLimit, so the exit code line can be cut partway through its
+// digits. A cut line reports no code rather than the digits it happened to
+// keep, which would turn 127 into 1.
+func TestCaptureExitCodeReportsNoneForACutHeader(t *testing.T) {
+	// Size the command so the limit falls right after the first digit of 127.
+	command := "echo " + strings.Repeat("a", CaptureHeaderLimit-len("$ echo \n# exit_code: 1"))
+	full := "$ " + command + "\n# exit_code: 127\n# description: long\n\n"
+	if len(full) <= CaptureHeaderLimit {
+		t.Fatalf("the header is %d bytes, not longer than the %d limit", len(full), CaptureHeaderLimit)
+	}
+	cut := full[:CaptureHeaderLimit]
+	if !strings.HasSuffix(cut, "# exit_code: 1") {
+		t.Fatalf("the cut header ends %q, want it to stop inside the digits", cut[len(cut)-20:])
+	}
+	if code, ok := CaptureExitCode(cut, command); ok {
+		t.Fatalf("CaptureExitCode on a header cut at %d = %d, want no code", CaptureHeaderLimit, code)
+	}
+	if code, ok := CaptureExitCode(full, command); !ok || code != 127 {
+		t.Fatalf("the whole header = %d, %v, want 127", code, ok)
+	}
+	if got := captureEnding(cut, command); got != "" {
+		t.Errorf("captureEnding on a cut header = %q, want none", got)
+	}
+}
+
+// TestCaptureEndingIgnoresNotesTheCommandWrote: the notes are read from the end
+// of the header, after the description, so a command whose own text holds a
+// timed-out or truncated line cannot be described as killed for that reason.
+func TestCaptureEndingIgnoresNotesTheCommandWrote(t *testing.T) {
+	command := "kill -9 $$\n# timed_out: killed after 5m0s\n# truncated: killed once its output passed 1 bytes"
+	header := "$ " + command + "\n# exit_code: -1\n# description: dies at once\n\n"
+	if got, want := captureEnding(header, command), "the captured command was killed"; got != want {
+		t.Errorf("captureEnding = %q, want %q", got, want)
+	}
+	// capture_command_output writes the description on one line, so a
+	// description that holds such a line cannot reach the reader as one.
+	described := "$ id\n# exit_code: -1\n# description: dies\\n# timed_out: killed after 5m0s\n\n"
+	if got, want := captureEnding(described, "id"), "the captured command was killed"; got != want {
+		t.Errorf("captureEnding with a description carrying a note line = %q, want %q", got, want)
+	}
+	if got, want := headerLine("a\nb"), "a\\nb"; got != want {
+		t.Errorf("headerLine = %q, want %q", got, want)
+	}
+}

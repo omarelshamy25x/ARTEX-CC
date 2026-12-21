@@ -481,7 +481,11 @@ func makeCaptureCommandOutput(es *evidence.Store, store Store, taskID int64, ec 
 			}
 			filename := "poc_" + sanitizeForFilename(desc) + ".txt"
 
-			header := fmt.Sprintf("$ %s\n# exit_code: %d\n# description: %s\n", a.Command, exitCode, desc)
+			// The description goes on one line, so the header's own lines are
+			// exactly the command, the exit code, the description and the
+			// notes: a description that holds a "# timed_out:" line of its own
+			// would otherwise read as one.
+			header := fmt.Sprintf("$ %s\n# exit_code: %d\n# description: %s\n", a.Command, exitCode, headerLine(desc))
 			if timedOut {
 				header += fmt.Sprintf("# timed_out: killed after %s\n", commandTimeout)
 			}

@@ -347,6 +347,13 @@ func makeBindFactEvidence(es *evidence.Store, store Store, taskID, explorationID
 	}
 }
 
+// headerLine puts a header field on one line, so a value that holds newlines
+// cannot add lines the header's reader would take for its own.
+func headerLine(s string) string {
+	s = strings.ReplaceAll(s, "\r", "\\r")
+	return strings.ReplaceAll(s, "\n", "\\n")
+}
+
 // CaptureHeaderLimit bounds how much of an evidence file is read for the
 // header capture_command_output writes ahead of the output. The header begins
 // with the command as it was given, so the exit code line comes after all of
@@ -383,16 +390,21 @@ func captureHeaderBody(header, command string) (string, bool) {
 
 // CaptureExitCode reads the exit code out of the header capture_command_output
 // wrote into an evidence file, given the command the capture ran. Only the
-// line straight after the command is read: a command that prints
-// "# exit_code: 0" itself and then exits 7 cannot pass its own line off as the
-// record. It reports false for a file the tool did not write, so a capture
-// whose exit code cannot be read shows none rather than 0.
+// line straight after the command is read, and only when that line is
+// complete: a command whose text holds a "# exit_code: 0" line and then exits
+// 7 cannot pass its own line off as the record, and a header cut short at
+// CaptureHeaderLimit reports no code rather than the digits it cut. It reports
+// false for a file the tool did not write, so a capture whose exit code cannot
+// be read shows none rather than 0.
 func CaptureExitCode(header, command string) (int, bool) {
 	body, ok := captureHeaderBody(header, command)
 	if !ok {
 		return 0, false
 	}
-	line, _, _ := strings.Cut(body, "\n")
+	line, _, found := strings.Cut(body, "\n")
+	if !found {
+		return 0, false
+	}
 	value, ok := strings.CutPrefix(line, "# exit_code: ")
 	if !ok {
 		return 0, false
@@ -425,19 +437,29 @@ func captureEnding(header, command string) string {
 	return "the captured command was killed"
 }
 
-// captureHeaderNote returns the text of the header line after the command's
-// that starts with prefix. It stops at the blank line that ends the header, so
-// nothing the command printed can supply one.
+// captureHeaderNote returns the text of the header line that starts with
+// prefix, reading back from the end of the header: the tool writes its notes
+// last, after the description, so a command whose own text holds such a line
+// cannot supply one. The scan stops at the description line, and at the blank
+// line that ends the header, so nothing the command printed reaches it.
 func captureHeaderNote(header, command, prefix string) (string, bool) {
 	body, ok := captureHeaderBody(header, command)
 	if !ok {
 		return "", false
 	}
-	for _, line := range strings.Split(body, "\n") {
+	lines := strings.Split(body, "\n")
+	end := len(lines)
+	for i, line := range lines {
 		if line == "" {
+			end = i
+			break
+		}
+	}
+	for i := end - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "# description: ") {
 			return "", false
 		}
-		if note, ok := strings.CutPrefix(line, prefix); ok {
+		if note, ok := strings.CutPrefix(lines[i], prefix); ok {
 			return note, true
 		}
 	}
