@@ -127,6 +127,12 @@ func (s *Store) ExportEngagementData(ctx context.Context, taskID int64) (*tools.
 		export.TargetChanges = append(export.TargetChanges, m)
 	}
 
+	captures, err := s.exportCommandCaptures(ctx, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("export command captures: %w", err)
+	}
+	export.CommandCaptures = captures
+
 	return export, nil
 }
 
@@ -545,6 +551,41 @@ func (s *Store) exportCompanies(ctx context.Context, taskID int64) ([]map[string
 		}
 	}
 	return out, nil
+}
+
+func (s *Store) exportCommandCaptures(ctx context.Context, taskID int64) ([]map[string]any, error) {
+	rows, err := s.QueryContext(ctx,
+		`SELECT id, evidence_id, command, description, sha256, output_offset, finished_at
+		 FROM command_captures
+		 WHERE task_id = $1 AND finished_at IS NOT NULL AND evidence_id IS NOT NULL
+		 ORDER BY id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []map[string]any
+	for rows.Next() {
+		var id, outputOffset int64
+		var evidenceID, command, description, sha256 string
+		var finishedAt time.Time
+		if err := rows.Scan(&id, &evidenceID, &command, &description, &sha256, &outputOffset, &finishedAt); err != nil {
+			return nil, err
+		}
+		m := map[string]any{
+			"id":            id,
+			"evidence_id":   evidenceID,
+			"command":       command,
+			"sha256":        sha256,
+			"output_offset": outputOffset,
+			"finished_at":   finishedAt.UTC().Format(time.RFC3339Nano),
+		}
+		if description != "" {
+			m["description"] = description
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 // importNodePayload returns the payload JSON stored for an imported node. A

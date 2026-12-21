@@ -23,7 +23,7 @@ func makeExportEngagement(store Store, defaultTaskID int64) Tool {
 		Name:     "export_engagement",
 		Category: CategoryReporting,
 		Description: "Export the current engagement (or a specific one). " +
-			"Includes assets, exploration graph, findings, credentials, coverage, and scope. " +
+			"Includes assets, exploration graph, findings, credentials, coverage, and scope; json includes finished command capture metadata. " +
 			"Format: json (default) returns the full export object; csv returns per-entity CSV tables (assets, findings, nodes).",
 		ReadOnly: true,
 		Schema: obj(map[string]any{
@@ -74,6 +74,7 @@ func makeImportEngagement(store Store) Tool {
 		Category: CategoryReporting,
 		Description: "Import a previously exported engagement from JSON. " +
 			"Creates a new engagement with all the imported data (assets, graph, findings, credentials, coverage, scope). " +
+			"command_captures metadata is not imported into the capture store and does not verify facts. " +
 			"Returns the new task_id and exploration_id.",
 		Schema: obj(map[string]any{
 			"data": str("the exported engagement JSON string"),

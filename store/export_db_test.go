@@ -95,6 +95,16 @@ func TestExportEngagementData(t *testing.T) {
 			"last_observed", "restore_attempts",
 		}))
 
+	// exportCommandCaptures
+	finishedAt := time.Date(2026, 12, 20, 12, 34, 56, 789, time.UTC)
+	mock.ExpectQuery("FROM command_captures").
+		WithArgs(int64(1)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "evidence_id", "command", "description", "sha256", "output_offset", "finished_at",
+		}).
+			AddRow(int64(7), "ev0123456789abcdef", "nmap 10.10.10.10", "port scan", "abc123", int64(64), finishedAt).
+			AddRow(int64(8), "evfedcba9876543210", "whoami", "", "def456", int64(32), finishedAt))
+
 	export, err := s.ExportEngagementData(ctx(), 1)
 	if err != nil {
 		t.Fatalf("ExportEngagementData: %v", err)
@@ -113,6 +123,22 @@ func TestExportEngagementData(t *testing.T) {
 	}
 	if len(export.Scope) != 1 {
 		t.Errorf("Scope = %d, want 1", len(export.Scope))
+	}
+	if len(export.CommandCaptures) != 2 {
+		t.Fatalf("CommandCaptures = %d, want 2", len(export.CommandCaptures))
+	}
+	c0, c1 := export.CommandCaptures[0], export.CommandCaptures[1]
+	wantTime := finishedAt.UTC().Format(time.RFC3339Nano)
+	if c0["id"] != int64(7) || c0["evidence_id"] != "ev0123456789abcdef" || c0["command"] != "nmap 10.10.10.10" ||
+		c0["description"] != "port scan" || c0["sha256"] != "abc123" || c0["output_offset"] != int64(64) ||
+		c0["finished_at"] != wantTime {
+		t.Errorf("CommandCaptures[0] = %v", c0)
+	}
+	if _, ok := c1["description"]; ok || c1["evidence_id"] != "evfedcba9876543210" {
+		t.Errorf("CommandCaptures[1] = %v, want no description key", c1)
+	}
+	if _, ok := c0["windows"]; ok {
+		t.Errorf("CommandCaptures[0] leaked windows: %v", c0)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -367,6 +393,57 @@ func TestImportEngagementData_ImportedHintsLoseWebUIOrigin(t *testing.T) {
 		WithArgs(int64(100), "hint", `{"text":"focus on the API"}`, 0, "origin", "agent").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(201)))
 
+	mock.ExpectQuery(`SELECT f.id, f.vulnclass, f.asset_ids`).
+		WithArgs(int64(50)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "vulnclass", "asset_ids", "method", "path", "parameter", "operation"}))
+	mock.ExpectExec(`UPDATE exploration_nodes n SET payload`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	if _, _, err := s.ImportEngagementData(ctx(), data); err != nil {
+		t.Fatalf("ImportEngagementData: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportEngagementData_IgnoresCommandCaptures(t *testing.T) {
+	t.Parallel()
+	s, mock := newRegexpMockStore(t)
+
+	data := &tools.EngagementExport{
+		Version:     1,
+		Goal:        "find bugs",
+		Description: "bundle with captures",
+		Nodes: []map[string]any{
+			{
+				"id": float64(1), "kind": "fact", "state": "origin", "priority": float64(0), "origin": "system",
+				"payload": map[string]any{
+					"text":                 "root",
+					"verified_evidence_id": "ev0123456789abcdef",
+				},
+			},
+		},
+		CommandCaptures: []map[string]any{
+			{
+				"id": float64(7), "evidence_id": "ev0123456789abcdef", "command": "nmap 10.10.10.10",
+				"description": "port scan", "sha256": "abc123", "output_offset": float64(64),
+				"finished_at": "2026-12-20T12:34:56.000000789Z",
+			},
+		},
+	}
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO explorations`).
+		WithArgs("bundle with captures", "find bugs").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(100)))
+	mock.ExpectQuery(`INSERT INTO tasks`).
+		WithArgs("find bugs", "bundle with captures", "find bugs", int64(100), nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(50)))
+	mock.ExpectQuery(`INSERT INTO exploration_nodes`).
+		WithArgs(int64(100), "fact", `{"text":"root"}`, 0, "origin", "system").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(200)))
 	mock.ExpectQuery(`SELECT f.id, f.vulnclass, f.asset_ids`).
 		WithArgs(int64(50)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "vulnclass", "asset_ids", "method", "path", "parameter", "operation"}))

@@ -234,3 +234,55 @@ func TestImportServiceWithoutTechnologies(t *testing.T) {
 		t.Error("imported technologies are not empty")
 	}
 }
+
+func TestExportCommandCapturesScope(t *testing.T) {
+	t.Parallel()
+	s := testDB(t)
+	ctx := context.Background()
+	taskID, _ := testEngagement(t, s, "export-captures-own")
+	otherTaskID, _ := testEngagement(t, s, "export-captures-other")
+	suffix := uint64(time.Now().UnixNano())
+	wantEvidenceID := fmt.Sprintf("ev%016x", suffix)
+	otherEvidenceID := fmt.Sprintf("ev%016x", suffix+1)
+
+	finishedID, err := s.StartCommandCapture(ctx, taskID, "nmap 10.10.10.10", "port scan", []byte{})
+	if err != nil {
+		t.Fatalf("StartCommandCapture(finished): %v", err)
+	}
+	const wantSHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	if err := s.FinishCommandCapture(ctx, finishedID, wantEvidenceID, wantSHA256, 64); err != nil {
+		t.Fatalf("FinishCommandCapture(finished): %v", err)
+	}
+
+	if _, err := s.StartCommandCapture(ctx, taskID, "sleep 30", "unfinished", []byte{}); err != nil {
+		t.Fatalf("StartCommandCapture(unfinished): %v", err)
+	}
+
+	otherID, err := s.StartCommandCapture(ctx, otherTaskID, "whoami", "other engagement", []byte{})
+	if err != nil {
+		t.Fatalf("StartCommandCapture(other): %v", err)
+	}
+	if err := s.FinishCommandCapture(ctx, otherID, otherEvidenceID, wantSHA256, 32); err != nil {
+		t.Fatalf("FinishCommandCapture(other): %v", err)
+	}
+
+	export, err := s.ExportEngagementData(ctx, taskID)
+	if err != nil {
+		t.Fatalf("ExportEngagementData: %v", err)
+	}
+	if len(export.CommandCaptures) != 1 {
+		t.Fatalf("CommandCaptures = %+v, want 1 finished capture from this engagement", export.CommandCaptures)
+	}
+	got := export.CommandCaptures[0]
+	if got["id"] != finishedID ||
+		got["evidence_id"] != wantEvidenceID ||
+		got["command"] != "nmap 10.10.10.10" ||
+		got["description"] != "port scan" ||
+		got["sha256"] != wantSHA256 ||
+		got["output_offset"] != int64(64) {
+		t.Errorf("CommandCaptures[0] = %+v", got)
+	}
+	if ts, ok := got["finished_at"].(string); !ok || ts == "" {
+		t.Errorf("CommandCaptures[0][finished_at] = %v, want non-empty timestamp", got["finished_at"])
+	}
+}

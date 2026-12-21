@@ -177,7 +177,7 @@ function IPColumns({ asset }: { asset: Asset }) {
   return (
     <>
       <td className="px-3 py-2 text-foreground font-mono">{asset.label}</td>
-      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.domains)}>{dataStr(asset.data.domains)}</td>
+      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.bound_domains)}>{dataStr(asset.data.bound_domains)}</td>
       <td className="px-3 py-2 text-muted-foreground tabular-nums">{dataStr(asset.data.open_ports)}</td>
     </>
   )
@@ -200,7 +200,7 @@ function ServiceColumns({ asset }: { asset: Asset }) {
       <td className="px-3 py-2 text-foreground truncate max-w-xs" title={asset.label}>{asset.label}</td>
       <td className="px-3 py-2 text-muted-foreground tabular-nums">{dataStr(asset.data.status_code)}</td>
       <td className="px-3 py-2 text-muted-foreground truncate max-w-[200px]" title={dataStr(asset.data.technologies)}>{dataStr(asset.data.technologies)}</td>
-      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.title)}>{dataStr(asset.data.title)}</td>
+      <td className="px-3 py-2 text-muted-foreground truncate max-w-xs" title={dataStr(asset.data.page_title)}>{dataStr(asset.data.page_title)}</td>
     </>
   )
 }

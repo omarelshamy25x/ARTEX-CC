@@ -50,6 +50,36 @@ func TestExportEngagementJSONHappy(t *testing.T) {
 	if !strings.Contains(r.Content, `"version":1`) {
 		t.Errorf("expected version 1, got: %s", r.Content)
 	}
+	if strings.Contains(r.Content, `"command_captures"`) {
+		t.Errorf("expected empty command_captures to be omitted, got: %s", r.Content)
+	}
+}
+
+func TestExportEngagementJSONCommandCaptures(t *testing.T) {
+	t.Parallel()
+	ms := &exportMockStore{exportData: &EngagementExport{
+		Version: 1,
+		Goal:    "captures",
+		CommandCaptures: []map[string]any{{
+			"id": int64(7), "evidence_id": "ev0123456789abcdef", "command": "id",
+			"sha256": "abc123", "output_offset": int64(16),
+			"finished_at": "2026-12-20T12:34:56Z",
+		}},
+	}}
+	reg := NewRegistry()
+	RegisterExportTools(reg, ms, 1, 1)
+
+	tool, _ := reg.Lookup("export_engagement")
+	r, err := tool.Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if r.IsError {
+		t.Fatalf("expected success, got error: %s", r.Content)
+	}
+	if !strings.Contains(r.Content, `"command_captures":[{"command":"id","evidence_id":"ev0123456789abcdef","finished_at":"2026-12-20T12:34:56Z","id":7,"output_offset":16,"sha256":"abc123"}]`) {
+		t.Errorf("unexpected command_captures JSON: %s", r.Content)
+	}
 }
 
 func TestExportEngagementCSVHappy(t *testing.T) {

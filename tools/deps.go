@@ -752,6 +752,11 @@ type EngagementExport struct {
 	CompanyID     int64            `json:"company_id,omitempty"`
 	Companies     []map[string]any `json:"companies,omitempty"`
 	TargetChanges []map[string]any `json:"target_changes,omitempty"`
+	// CommandCaptures lists finished capture_command_output metadata so a
+	// reviewer can trace a fact's verified_evidence_id back to its command and
+	// evidence hash. Import ignores it rather than trusting bundle rows in the
+	// server's command_captures store.
+	CommandCaptures []map[string]any `json:"command_captures,omitempty"`
 }
 
 // TimelineEntry is one row in the engagement activity timeline.

@@ -2898,7 +2898,7 @@
   },
   {
    "name": "export_engagement",
-   "description": "Export the current engagement (or a specific one). Includes assets, exploration graph, findings, credentials, coverage, and scope. Format: json (default) returns the full export object; csv returns per-entity CSV tables (assets, findings, nodes).",
+   "description": "Export the current engagement (or a specific one). Includes assets, exploration graph, findings, credentials, coverage, and scope; json includes finished command capture metadata. Format: json (default) returns the full export object; csv returns per-entity CSV tables (assets, findings, nodes).",
    "read_only": true,
    "category": "engagement",
    "schema": {
@@ -2921,7 +2921,7 @@
   },
   {
    "name": "import_engagement",
-   "description": "Import a previously exported engagement from JSON. Creates a new engagement with all the imported data (assets, graph, findings, credentials, coverage, scope). Returns the new task_id and exploration_id.",
+   "description": "Import a previously exported engagement from JSON. Creates a new engagement with all the imported data (assets, graph, findings, credentials, coverage, scope). command_captures metadata is not imported into the capture store and does not verify facts. Returns the new task_id and exploration_id.",
    "read_only": false,
    "category": "engagement",
    "schema": {
