@@ -771,18 +771,18 @@ function DetailPanel({
                         {eb.role}
                       </Badge>
                     )}
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {eb.capture_command ? (
-                        <span className="font-mono">$ {eb.capture_command}</span>
-                      ) : (
-                        'Output of a command captured in this engagement'
-                      )}
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                      <span className="min-w-0 truncate font-mono">
+                        {eb.capture_command
+                          ? `$ ${eb.capture_command}`
+                          : 'Output of a command captured in this engagement'}
+                      </span>
                       {eb.capture_exit_code !== undefined && (
                         <span
                           className={
                             eb.capture_exit_code === 0
-                              ? 'ml-2 font-mono'
-                              : 'ml-2 font-mono text-destructive'
+                              ? 'shrink-0 font-mono'
+                              : 'shrink-0 font-mono text-destructive'
                           }
                         >
                           {eb.capture_exit_code < 0
@@ -790,7 +790,7 @@ function DetailPanel({
                             : `exit ${eb.capture_exit_code}`}
                         </span>
                       )}
-                    </p>
+                    </div>
                   </div>
                 </div>
               ))}

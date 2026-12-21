@@ -3887,7 +3887,27 @@
     "position": 0
    }
   ],
-  "vulnclass": "info_disclosure"
+  "vulnclass": "info_disclosure",
+  "evidence_bindings": [
+   {
+    "id": 1,
+    "finding_id": 5,
+    "evidence_id": "ev_01JQ0M2Q0M2Q0M2Q0M2Q0M2Q0M",
+    "role": "proof",
+    "position": 0,
+    "capture_command": "curl -s https://shop.example.test/api/v2/internal/health",
+    "capture_exit_code": 0
+   },
+   {
+    "id": 2,
+    "finding_id": 5,
+    "evidence_id": "ev_01JQ0M3A0M3A0M3A0M3A0M3A0M",
+    "role": "verification",
+    "position": 1,
+    "capture_command": "curl -s -u guest:guest https://shop.example.test/api/v2/internal/health | jq -r .db",
+    "capture_exit_code": 1
+   }
+  ]
  },
  "/api/findings/4": {
   "created_at": "2026-12-05T00:34:48.608Z",
