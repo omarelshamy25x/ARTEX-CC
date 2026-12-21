@@ -406,7 +406,14 @@ func (s *Store) BindFindingEvidence(ctx context.Context, taskID, findingID int64
 	case finding.Dismissed:
 		return tools.FindingDismissedError{FindingID: findingID}
 	case finding.MergedInto != 0:
-		return tools.FindingMergedError{FindingID: findingID, MergedInto: finding.MergedInto}
+		live, err := s.LiveFinding(ctx, taskID, findingID)
+		if err != nil {
+			return err
+		}
+		if live == 0 {
+			live = finding.MergedInto
+		}
+		return tools.FindingMergedError{FindingID: findingID, MergedInto: live}
 	}
 	holder, err := s.EvidenceBindingFinding(ctx, taskID, evidenceID)
 	if err != nil {
@@ -416,6 +423,35 @@ func (s *Store) BindFindingEvidence(ctx context.Context, taskID, findingID int64
 		return tools.EvidenceAlreadyBoundError{FindingID: holder}
 	}
 	return fmt.Errorf("finding %d not found", findingID)
+}
+
+// LiveFinding returns the finding that holds findingID's evidence now: a
+// finding merged into another is followed through merged_into, so a chain of
+// merges ends at the finding that still stands. It returns 0 when taskID has no
+// finding findingID.
+func (s *Store) LiveFinding(ctx context.Context, taskID, findingID int64) (int64, error) {
+	seen := make(map[int64]bool, 4)
+	for findingID != 0 {
+		if seen[findingID] {
+			return 0, fmt.Errorf("finding %d is merged into itself", findingID)
+		}
+		seen[findingID] = true
+		var mergedInto *int64
+		err := s.QueryRowContext(ctx, `
+			SELECT merged_into FROM findings WHERE id = $1 AND task_id = $2`,
+			findingID, taskID).Scan(&mergedInto)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if mergedInto == nil {
+			return findingID, nil
+		}
+		findingID = *mergedInto
+	}
+	return 0, nil
 }
 
 func (s *Store) ListFindingEvidence(ctx context.Context, findingID int64) ([]tools.EvidenceBinding, error) {

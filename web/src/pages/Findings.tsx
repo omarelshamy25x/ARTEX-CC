@@ -777,6 +777,19 @@ function DetailPanel({
                       ) : (
                         'Output of a command captured in this engagement'
                       )}
+                      {eb.capture_exit_code !== undefined && (
+                        <span
+                          className={
+                            eb.capture_exit_code === 0
+                              ? 'ml-2 font-mono'
+                              : 'ml-2 font-mono text-destructive'
+                          }
+                        >
+                          {eb.capture_exit_code < 0
+                            ? 'killed'
+                            : `exit ${eb.capture_exit_code}`}
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>

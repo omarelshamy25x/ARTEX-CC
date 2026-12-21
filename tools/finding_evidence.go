@@ -24,7 +24,7 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 			"Run the command with capture_command_output, then call this with the finding id and the evidence_id it returned. " +
 			"finding_id is the same finding id capture_command_output, bind_finding_traffic and dismiss_finding take, not the graph node id. " +
 			"It records that the output was captured and bound to the finding; it does not judge whether the output shows the issue, which is yours to check. " +
-			"It refuses an evidence id that is not a capture recorded in this engagement, a file that changed after capture, a capture recorded for another finding, a capture already bound to another finding, " +
+			"It refuses an evidence id that is not a capture recorded in this engagement, a file that changed after capture, a capture recorded for a finding that did not merge into this one, a capture already bound to another finding, " +
 			"and, for a scanner lead, a capture that started before the lead existed. " +
 			"Use role proof for the capture that demonstrates the issue, or verification for a repeat. " +
 			"A lead finding from scanner output proves a goal only once a proof or verification binding exists, by this tool or by bind_finding_traffic.",
@@ -77,7 +77,13 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 				return errResult(fmt.Sprintf("evidence %s: %s", evidenceID, err.Error())), nil
 			}
 			if recorded.FindingID != 0 && recorded.FindingID != findingID {
-				return errResult(fmt.Sprintf("evidence %s was captured for finding %d, not finding %d", evidenceID, recorded.FindingID, findingID)), nil
+				live, err := store.LiveFinding(ctx, taskID, recorded.FindingID)
+				if err != nil {
+					return errResult("bind_finding_evidence failed: " + err.Error()), nil
+				}
+				if live != findingID {
+					return errResult(fmt.Sprintf("evidence %s was captured for finding %d, not finding %d; capture the reproduction for finding %d and bind that", evidenceID, recorded.FindingID, findingID, findingID)), nil
+				}
 			}
 			boundTo, err := store.EvidenceBindingFinding(ctx, taskID, evidenceID)
 			if err != nil {
@@ -121,8 +127,8 @@ func makeBindFindingEvidence(es *evidence.Store, store Store, taskID int64) Tool
 			}
 			msg := fmt.Sprintf("finding %d (node %d) is backed by the output of evidence %s (role %s)", findingID, finding.NodeID, evidenceID, role)
 			if header, err := captureHeader(ctx, es, capture); err == nil {
-				if code, ok := CaptureExitCode(header); ok {
-					msg += fmt.Sprintf("; the captured command exited %d", code)
+				if ending := captureEnding(header, capture.Command); ending != "" {
+					msg += "; " + ending
 				}
 			}
 			if finding.Status == FindingStatusLead {

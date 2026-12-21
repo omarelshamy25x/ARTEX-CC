@@ -160,6 +160,7 @@ export interface EvidenceBinding {
   role: string
   position: number
   capture_command?: string
+  capture_exit_code?: number
 }
 
 export interface FindingDetail extends Finding {

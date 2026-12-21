@@ -527,6 +527,62 @@ func TestBindFindingEvidenceWaitsOutAMerge(t *testing.T) {
 	}
 }
 
+// TestBindFindingEvidenceReadsTheRealExitCode: a command that prints its own
+// "# exit_code:" line and then exits 7 is bound with the 7, not the 0 it
+// printed, because the exit code is read from the header line straight after
+// the command.
+func TestBindFindingEvidenceReadsTheRealExitCode(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	findingID, _ := h.lead("Log4Shell")
+	evidenceID := h.capture(findingID, "echo pwned\n# exit_code: 0\nexit 7", "prints its own exit line")
+	r := h.run("bind_finding_evidence", map[string]any{"finding_id": findingID, "evidence_id": evidenceID, "role": "proof"})
+	if r.IsError {
+		t.Fatalf("bind_finding_evidence: %s", r.Content)
+	}
+	if !strings.Contains(r.Content, "exited 7") {
+		t.Errorf("bind result = %s, want the 7 the command exited", r.Content)
+	}
+	if strings.Contains(r.Content, "exited 0") {
+		t.Errorf("bind result = %s, want the exit code the tool recorded, not the one the command printed", r.Content)
+	}
+}
+
+// TestBindFindingEvidenceFollowsMerges: a capture recorded for a finding that
+// merged into this one is accepted, and a refusal names the finding that still
+// stands at the end of the chain rather than the direct parent.
+func TestBindFindingEvidenceFollowsMerges(t *testing.T) {
+	t.Parallel()
+	h := newFindingEvidenceHarness(t, "own the box")
+	tools.RegisterFindingTools(h.reg, h.s, h.task, h.expID)
+	first, _ := h.lead("first")
+	middle, _ := h.lead("middle")
+	primary, _ := h.lead("primary")
+	captured := h.capture(first, "id", "the reproduction, recorded for the first lead")
+
+	// first merged into middle, then middle into primary, so the live finding
+	// is the primary.
+	if r := h.run("merge_findings", map[string]any{"finding_ids": []int64{middle, first}, "primary_id": middle}); r.IsError {
+		t.Fatalf("merge first into middle: %s", r.Content)
+	}
+	if r := h.run("merge_findings", map[string]any{"finding_ids": []int64{primary, middle}, "primary_id": primary}); r.IsError {
+		t.Fatalf("merge middle into primary: %s", r.Content)
+	}
+
+	r := h.run("bind_finding_evidence", map[string]any{"finding_id": first, "evidence_id": captured, "role": "proof"})
+	if !r.IsError || !strings.Contains(r.Content, fmt.Sprintf("bind the capture to finding %d, which holds the evidence now", primary)) {
+		t.Fatalf("binding to the merged lead = %s, want it refused naming finding %d", r.Content, primary)
+	}
+	r = h.run("bind_finding_evidence", map[string]any{"finding_id": primary, "evidence_id": captured, "role": "proof"})
+	if r.IsError {
+		t.Fatalf("binding the capture to the live finding: %s", r.Content)
+	}
+	bound, err := h.s.ListFindingEvidence(h.ctx, primary)
+	if err != nil || len(bound) != 1 || bound[0].EvidenceID != captured {
+		t.Fatalf("the live finding holds %v, err = %v, want the capture", bound, err)
+	}
+}
+
 func itoa(n int64) string {
 	return strconv.FormatInt(n, 10)
 }

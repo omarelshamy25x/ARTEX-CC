@@ -104,7 +104,7 @@ func (a *API) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 				}
 				if command, ok := commands[e.EvidenceID]; ok {
 					m["capture_command"] = command
-					if code, ok := a.captureExitCode(r.Context(), e.EvidenceID); ok {
+					if code, ok := a.captureExitCode(r.Context(), e.EvidenceID, command); ok {
 						m["capture_exit_code"] = code
 					}
 				}
@@ -155,10 +155,10 @@ func (a *API) handleDismissFinding(w http.ResponseWriter, r *http.Request) {
 }
 
 // captureExitCode reads the exit code capture_command_output wrote in an
-// evidence file's header, so finding detail shows a capture that failed. A
-// server without a data directory, or a file the tool did not write, reports
-// none rather than 0.
-func (a *API) captureExitCode(ctx context.Context, evidenceID string) (int, bool) {
+// evidence file's header for the command it records, so finding detail shows a
+// capture that failed. A server without a data directory, or a file the tool
+// did not write, reports none rather than 0.
+func (a *API) captureExitCode(ctx context.Context, evidenceID, command string) (int, bool) {
 	if a.dataDir == "" {
 		return 0, false
 	}
@@ -167,9 +167,9 @@ func (a *API) captureExitCode(ctx context.Context, evidenceID string) (int, bool
 		return 0, false
 	}
 	defer rc.Close()
-	header, err := io.ReadAll(io.LimitReader(rc, 4096))
+	header, err := io.ReadAll(io.LimitReader(rc, tools.CaptureHeaderLimit))
 	if err != nil {
 		return 0, false
 	}
-	return tools.CaptureExitCode(string(header))
+	return tools.CaptureExitCode(string(header), command)
 }

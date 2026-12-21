@@ -310,6 +310,10 @@ func (m *mockStore) EvidenceBindingFinding(_ context.Context, _ int64, _ string)
 	return 0, nil
 }
 
+func (m *mockStore) LiveFinding(_ context.Context, _, findingID int64) (int64, error) {
+	return findingID, nil
+}
+
 func (m *mockStore) ListFindingTrafficByFinding(_ context.Context, _ []int64) (map[int64][]TrafficBinding, error) {
 	return nil, nil
 }

@@ -76,6 +76,24 @@ func (m *bindingMockStore) FindingEvidenceCount(_ context.Context, findingID int
 	return len(m.bindings[findingID]), nil
 }
 
+func (m *bindingMockStore) LiveFinding(_ context.Context, _, findingID int64) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[int64]bool{}
+	for findingID != 0 {
+		f, ok := m.findings[findingID]
+		if !ok || seen[findingID] {
+			return 0, nil
+		}
+		seen[findingID] = true
+		if f.MergedInto == 0 {
+			return findingID, nil
+		}
+		findingID = f.MergedInto
+	}
+	return 0, nil
+}
+
 func (m *bindingMockStore) EvidenceBindingFinding(_ context.Context, _ int64, evidenceID string) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

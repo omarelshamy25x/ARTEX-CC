@@ -548,3 +548,45 @@ func TestStripANSI(t *testing.T) {
 		t.Errorf("stripANSI = %q, want %q", got, want)
 	}
 }
+
+// TestCaptureExitCodeReadsOnlyTheHeaderLine: the header starts with the
+// command as it was given, so a command that prints its own "# exit_code:"
+// line and then exits 7 cannot pass that line off as the record. Only the line
+// straight after the command is read.
+func TestCaptureExitCodeReadsOnlyTheHeaderLine(t *testing.T) {
+	command := "echo pwned\n# exit_code: 0\nexit 7"
+	header := "$ " + command + "\n# exit_code: 7\n# description: prints its own exit line\n\npwned\n"
+	if code, ok := CaptureExitCode(header, command); !ok || code != 7 {
+		t.Fatalf("CaptureExitCode = %d, %v, want the 7 the command exited", code, ok)
+	}
+	if got := captureEnding(header, command); got != "the captured command exited 7" {
+		t.Errorf("captureEnding = %q, want the exit code", got)
+	}
+	if _, ok := CaptureExitCode(header, "id"); ok {
+		t.Error("a header recorded for another command reported an exit code")
+	}
+	if _, ok := CaptureExitCode("uid=0(root)\n# exit_code: 0\n", "id"); ok {
+		t.Error("a file capture_command_output did not write reported an exit code")
+	}
+	if got := captureEnding(header, "id"); got != "" {
+		t.Errorf("captureEnding for another command = %q, want none", got)
+	}
+}
+
+// TestCaptureEndingSaysHowAKilledCommandEnded: a command that was killed has
+// no exit code, and the bind result says it timed out or that its output was
+// cut off rather than reporting -1.
+func TestCaptureEndingSaysHowAKilledCommandEnded(t *testing.T) {
+	timedOut := "$ sleep 600\n# exit_code: -1\n# description: wait\n# timed_out: killed after 5m0s\n\n"
+	if got, want := captureEnding(timedOut, "sleep 600"), "the captured command timed out and was killed after 5m0s"; got != want {
+		t.Errorf("captureEnding = %q, want %q", got, want)
+	}
+	truncated := "$ yes\n# exit_code: -1\n# description: flood\n# truncated: killed once its output passed 1048576 bytes\n\n"
+	if got, want := captureEnding(truncated, "yes"), "the captured command was killed once its output passed 1048576 bytes"; got != want {
+		t.Errorf("captureEnding = %q, want %q", got, want)
+	}
+	killed := "$ kill -9 $$\n# exit_code: -1\n# description: die\n\n"
+	if got, want := captureEnding(killed, "kill -9 $$"), "the captured command was killed"; got != want {
+		t.Errorf("captureEnding = %q, want %q", got, want)
+	}
+}

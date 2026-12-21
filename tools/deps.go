@@ -100,6 +100,10 @@ type Store interface {
 	// EvidenceBindingFinding returns the finding evidenceID is already bound
 	// to in taskID, or 0.
 	TaskFinding(ctx context.Context, taskID, findingID int64) (*TaskFinding, error)
+	// LiveFinding returns the finding that holds findingID's evidence now,
+	// following merged_into through a chain of merges, or 0 when taskID has
+	// no finding findingID.
+	LiveFinding(ctx context.Context, taskID, findingID int64) (int64, error)
 	BindFindingEvidence(ctx context.Context, taskID, findingID int64, evidenceID, role string, position int) error
 	ListFindingEvidence(ctx context.Context, findingID int64) ([]EvidenceBinding, error)
 	// ListFindingEvidenceByFinding returns the bindings of each of findingIDs

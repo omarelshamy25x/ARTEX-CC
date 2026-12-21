@@ -91,3 +91,66 @@ func TestFindingDetailShowsCaptureBindings_Store(t *testing.T) {
 		t.Errorf("a saved evidence file has no exit code, got %v", body.Bindings[1]["capture_exit_code"])
 	}
 }
+
+// TestFindingDetailReadsTheRealExitCode: a command that prints its own
+// "# exit_code: 0" line and then exits 7 is shown with the 7, because the exit
+// code is read from the header line straight after the command it recorded.
+func TestFindingDetailReadsTheRealExitCode(t *testing.T) {
+	dsn := os.Getenv("ARTEX_TEST_PG")
+	if dsn == "" {
+		t.Skip("ARTEX_TEST_PG not set")
+	}
+	ctx := context.Background()
+	s, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	taskID, expID, err := s.CreateEngagement(ctx, "api-forged-exit goal", "api-forged-exit description")
+	if err != nil {
+		t.Fatal(err)
+	}
+	findingID, _, err := s.AddFinding(ctx, tools.FindingInput{
+		TaskID: taskID, ExplorationID: expID, VulnClass: "idor", Severity: "high", Summary: "any user's record is readable",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	command := "echo pwned\n# exit_code: 0\nexit 7"
+	header := "$ " + command + "\n# exit_code: 7\n# description: prints its own exit line\n\n"
+	ev, err := evidence.NewStore(dir).Save(ctx, taskID, findingID, "poc_output", "poc_pwned.txt", strings.NewReader(header+"pwned\n"))
+	if err != nil {
+		t.Fatalf("save evidence: %v", err)
+	}
+	captureID, err := s.StartCommandCapture(ctx, taskID, command, "prints its own exit line", []byte{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishCommandCapture(ctx, captureID, ev.ID, ev.SHA256, int64(len(header))); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BindFindingEvidence(ctx, taskID, findingID, ev.ID, "proof", 0); err != nil {
+		t.Fatalf("BindFindingEvidence: %v", err)
+	}
+
+	h := New(s, nil, taskID, expID, WithDataDir(dir)).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/findings/%d", findingID), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Bindings []map[string]any `json:"evidence_bindings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if len(body.Bindings) != 1 {
+		t.Fatalf("evidence_bindings = %v, want the capture", body.Bindings)
+	}
+	if got := body.Bindings[0]["capture_exit_code"]; got != float64(7) {
+		t.Errorf("capture_exit_code = %v, want the 7 the command exited", got)
+	}
+}
